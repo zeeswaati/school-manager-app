@@ -1,0 +1,49 @@
+{
+  "name": "School Manager — WhatsApp, Fees & Hazri",
+  "short_name": "School Manager",
+  "description": "Manage students, daily attendance, absent SMS/WhatsApp alerts, monthly fees, and parent groups — works offline with cloud sync backup.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Take Hazri",
+      "short_name": "Hazri",
+      "url": "./index.html#attendance"
+    },
+    {
+      "name": "Fee Record",
+      "short_name": "Fees",
+      "url": "./index.html#fees"
+    },
+    {
+      "name": "WhatsApp Groups",
+      "short_name": "WhatsApp",
+      "url": "./index.html#whatsapp"
+    }
+  ]
+}

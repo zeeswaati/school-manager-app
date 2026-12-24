@@ -1,0 +1,13 @@
+{
+  "name": "school-manager-auto-sender",
+  "version": "1.0.0",
+  "description": "Optional backend server for automatic background WhatsApp Business Cloud API and SMS alerts from School Manager PWA.",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
