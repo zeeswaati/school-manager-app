@@ -151,8 +151,13 @@
         { id: 'f1', studentId: 's1', month, amount: 3500, date: today, method: 'Cash', note: 'Receipt #1001' },
         { id: 'f2', studentId: 's2', month, amount: 3500, date: today, method: 'JazzCash', note: 'TID 88321' },
         { id: 'f3', studentId: 's4', month, amount: 2000, date: today, method: 'Easypaisa', note: 'Half paid' },
-        { id: 'f4', studentId: 's7', month, amount: 5000, date: today, method: 'Bank Transfer', note: 'Meezan' }
+        { id: 'f4', studentId: 's7', month, amount: 5000, date: today, method: 'Bank Transfer', note: 'Meezan' },
+        { id: 'f5', studentId: 's1', month: prevMonthStr(month, 1), amount: 3500, date: `${prevMonthStr(month, 1)}-05`, method: 'Cash', note: '' },
+        { id: 'f6', studentId: 's2', month: prevMonthStr(month, 1), amount: 3500, date: `${prevMonthStr(month, 1)}-06`, method: 'JazzCash', note: '' },
+        { id: 'f7', studentId: 's3', month: prevMonthStr(month, 1), amount: 3500, date: `${prevMonthStr(month, 1)}-10`, method: 'Cash', note: '' },
+        { id: 'f8', studentId: 's7', month: prevMonthStr(month, 1), amount: 5000, date: `${prevMonthStr(month, 1)}-04`, method: 'Bank Transfer', note: '' }
       ],
+      feeOverrides: {},
       groups: [
         { id: 'g1', name: 'All Parents Notice Group', className: 'All Classes', inviteLink: '', description: 'School-wide holidays & urgent updates' },
         { id: 'g2', name: 'Class 1 Parents Group', className: 'Class 1', inviteLink: '', description: 'Homework & Class 1 updates' },
@@ -164,6 +169,12 @@
     };
   }
 
+  function prevMonthStr(monthStr, back = 1) {
+    const [y, m] = String(monthStr || currentMonthStr()).split('-').map(Number);
+    const d = new Date(y, m - 1 - back, 1);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  }
+
   function normalizeState(raw) {
     const def = buildDemoState();
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.students)) return def;
@@ -173,6 +184,7 @@
       settings: { ...def.settings, ...(raw.settings || {}) },
       templates: Array.isArray(raw.templates) && raw.templates.length ? raw.templates : defaultTemplates(),
       absentAlertsSent: raw.absentAlertsSent || {},
+      feeOverrides: raw.feeOverrides && typeof raw.feeOverrides === 'object' ? raw.feeOverrides : {},
       messageLogs: Array.isArray(raw.messageLogs) ? raw.messageLogs : []
     };
   }
@@ -196,9 +208,13 @@
     studentClassFilter: 'All',
     attDate: todayStr(),
     attClassFilter: 'All',
+    feeViewMode: 'ledger',
+    feeYear: new Date().getFullYear(),
     feeMonth: currentMonthStr(),
     feeClassFilter: 'All',
     feeStatusFilter: 'All',
+    feeSearch: '',
+    studentDetailYear: new Date().getFullYear(),
     waSubTab: 'send',
     waTargetType: 'group',
     waSelectedStudentId: '',
@@ -261,16 +277,105 @@
     return String(body || '').replace(/\{school\}|\{date\}|\{month\}|\{student\}|\{parent\}|\{class\}|\{amount\}/g, m => map[m] ?? m);
   }
 
+  const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function getMonthExpectedFee(student, month) {
+    const ov = state.feeOverrides && state.feeOverrides[student.id];
+    if (ov && Object.prototype.hasOwnProperty.call(ov, month)) {
+      return Math.max(0, Number(ov[month]) || 0);
+    }
+    return Math.max(0, Number(student.monthlyFee) || 0);
+  }
+
+  function hasMonthOverride(student, month) {
+    const ov = state.feeOverrides && state.feeOverrides[student.id];
+    return !!(ov && Object.prototype.hasOwnProperty.call(ov, month));
+  }
+
   function getFeeSummary(student, month) {
-    const paid = state.fees
-      .filter(f => f.studentId === student.id && f.month === month)
-      .reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
-    const total = Number(student.monthlyFee) || 0;
+    const payments = state.fees.filter(f => f.studentId === student.id && f.month === month);
+    const paid = payments.reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+    const overridden = hasMonthOverride(student, month);
+    const beforeAdm = !!(student.admissionMonth && month < student.admissionMonth && paid === 0 && !overridden);
+    const isFuture = month > currentMonthStr() && paid === 0 && !overridden;
+    const total = beforeAdm ? 0 : getMonthExpectedFee(student, month);
+    const isWaived = overridden && total === 0 && paid === 0;
     const balance = Math.max(0, total - paid);
     let status = 'Unpaid';
-    if (total === 0 || paid >= total) status = 'Paid';
+    if (beforeAdm) status = 'N/A';
+    else if (isWaived) status = 'Waived';
+    else if (total === 0 || paid >= total) status = 'Paid';
     else if (paid > 0) status = 'Partial';
-    return { total, paid, balance, status };
+    else if (isFuture) status = 'Upcoming';
+    return { total, paid, balance, status, payments, isFuture, beforeAdm, isWaived, overridden };
+  }
+
+  function getStudentYearLedger(student, year) {
+    const months = [];
+    let expected = 0, paid = 0, due = 0, paidMonths = 0, dueMonths = 0;
+    const cur = currentMonthStr();
+    for (let m = 1; m <= 12; m++) {
+      const monthStr = `${year}-${pad(m)}`;
+      const fs = getFeeSummary(student, monthStr);
+      const countsAsDue = !fs.beforeAdm && !fs.isWaived && (monthStr <= cur || fs.paid > 0 || fs.overridden);
+      if (countsAsDue) {
+        expected += fs.total;
+        paid += fs.paid;
+        due += fs.balance;
+        if (fs.status === 'Paid') paidMonths++;
+        else if (fs.balance > 0) dueMonths++;
+      }
+      months.push({ monthStr, label: SHORT_MONTHS[m - 1], ...fs, countsAsDue });
+    }
+    return { year, months, expected, paid, due, paidMonths, dueMonths };
+  }
+
+  function formatCompactAmount(n) {
+    const v = Math.round(Number(n) || 0);
+    if (v >= 1000) return `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k`;
+    return String(v);
+  }
+
+  function renderMonthGridHTML(student, year, dataAttr = 'data-open-month') {
+    const ledger = getStudentYearLedger(student, year);
+    const cur = currentMonthStr();
+    const grid = ledger.months.map(item => {
+      let cls = 'future';
+      let sub = '—';
+      if (item.beforeAdm) { cls = 'waived'; sub = 'N/A'; }
+      else if (item.isWaived) { cls = 'waived'; sub = 'Off'; }
+      else if (item.status === 'Paid') { cls = 'paid'; sub = item.paid > 0 ? `✓ ${formatCompactAmount(item.paid)}` : '✓'; }
+      else if (item.status === 'Partial') { cls = 'partial'; sub = `${formatCompactAmount(item.paid)}/${formatCompactAmount(item.total)}`; }
+      else if (item.status === 'Unpaid') { cls = 'unpaid'; sub = `Due ${formatCompactAmount(item.balance)}`; }
+      else { cls = 'future'; sub = formatCompactAmount(item.total); }
+      const isCur = item.monthStr === cur ? ' current-month' : '';
+      return `
+        <button type="button" ${dataAttr}="${student.id}|${item.monthStr}" class="month-cell ${cls}${isCur}" title="${esc(formatMonthNice(item.monthStr))}: ${esc(item.status)}">
+          <span class="m-name">${item.label}</span>
+          <span class="m-val">${esc(sub)}</span>
+        </button>
+      `;
+    }).join('');
+    return { ledger, html: `<div class="month-grid">${grid}</div>` };
+  }
+
+  function exportMonthWiseFeesCSV(year) {
+    const header = ['RollNo', 'Student', 'Class', 'Parent', 'Phone', 'MonthlyFee', ...SHORT_MONTHS.map(m => `${m}-${year}`), 'YearPaid', 'YearDue'];
+    const lines = [header.join(',')];
+    state.students.forEach(s => {
+      const ledger = getStudentYearLedger(s, year);
+      const monthCols = ledger.months.map(item => {
+        if (item.beforeAdm) return 'N/A';
+        if (item.isWaived) return 'Waived';
+        if (item.status === 'Paid') return `Paid (${item.paid})`;
+        if (item.status === 'Partial') return `Partial (${item.paid}/${item.total})`;
+        if (item.status === 'Upcoming') return 'Upcoming';
+        return `Unpaid (${item.balance})`;
+      });
+      lines.push([s.rollNo, s.name, s.className, s.parentName, s.phone, s.monthlyFee, ...monthCols, ledger.paid, ledger.due].map(csvCell).join(','));
+    });
+    downloadFile(`fees_monthwise_${year}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
+    toast(`Downloaded fees_monthwise_${year}.csv`, 'success');
   }
 
   function getTodayAbsent(dateStr = ui.attDate, classFilter = 'All') {
@@ -809,9 +914,112 @@
 
   function renderFees(container) {
     const classes = ['All', ...getClasses()];
-    const monthStudents = state.students.filter(s => ui.feeClassFilter === 'All' || s.className === ui.feeClassFilter);
+    const classStudents = state.students.filter(s => ui.feeClassFilter === 'All' || s.className === ui.feeClassFilter);
+    const q = (ui.feeSearch || '').trim().toLowerCase();
+    const matchSearch = (s) => !q || [s.name, s.rollNo, s.parentName, s.phone, s.className].some(v => String(v || '').toLowerCase().includes(q));
+
+    if (ui.feeViewMode === 'ledger') {
+      let yExpected = 0, yPaid = 0, yDue = 0;
+      const ledgerCards = classStudents.filter(matchSearch).map(s => {
+        const { ledger, html } = renderMonthGridHTML(s, ui.feeYear, 'data-open-month');
+        yExpected += ledger.expected;
+        yPaid += ledger.paid;
+        yDue += ledger.due;
+        return { student: s, ledger, html };
+      });
+      const yPct = yExpected ? Math.round((Math.min(yPaid, yExpected) / yExpected) * 100) : 0;
+
+      container.innerHTML = `
+        <div class="row-between">
+          <div>
+            <h2 class="h2">Fee Record (Month-Wise)</h2>
+            <div class="text-xs muted">Har bache ka Jan–Dec alag mahine ka record</div>
+          </div>
+          <button id="btn-export-monthwise" class="btn btn-outline btn-sm">${ico.download} CSV</button>
+        </div>
+
+        <div class="seg-tabs-2">
+          <button data-fee-view="ledger" class="seg-btn active">Month-Wise Ledger</button>
+          <button data-fee-view="monthly" class="seg-btn">Single Month</button>
+        </div>
+
+        <div class="year-bar">
+          <button id="btn-year-prev" class="btn btn-outline btn-sm">◀</button>
+          <span class="year-label">${ui.feeYear} Fee Ledger</span>
+          <button id="btn-year-next" class="btn btn-outline btn-sm">▶</button>
+        </div>
+
+        <div class="grid-2">
+          <div class="search-wrap">
+            ${ico.search}
+            <input id="fee-search" class="input" type="search" value="${esc(ui.feeSearch)}" placeholder="Search student..." />
+          </div>
+          <select id="fee-class" class="select">
+            ${classes.map(c => `<option value="${esc(c)}" ${ui.feeClassFilter === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="card stack-sm">
+          <div class="grid-3" style="text-align:center">
+            <div><div class="text-xs muted">${ui.feeYear} Expected</div><div class="text-sm font-bold tabular">${esc(formatMoney(yExpected, state.settings.currency))}</div></div>
+            <div><div class="text-xs muted">Collected</div><div class="text-sm font-bold text-success tabular">${esc(formatMoney(yPaid, state.settings.currency))}</div></div>
+            <div><div class="text-xs muted">Total Due</div><div class="text-sm font-bold text-danger tabular">${esc(formatMoney(yDue, state.settings.currency))}</div></div>
+          </div>
+          <div class="progress"><div style="width:${yPct}%; background:var(--success)"></div></div>
+          <div class="row-wrap text-xs muted" style="justify-content:space-between">
+            <span>Tap kisi bhi mahine par fee save / edit karne ke liye</span>
+            <span>${yPct}% collected</span>
+          </div>
+        </div>
+
+        <div class="stack-sm">
+          ${ledgerCards.length ? ledgerCards.map(({ student: s, ledger, html }) => `
+            <div class="card stack-sm">
+              <div class="row-between">
+                <button data-view-student-fee="${s.id}" class="min-w-0" style="text-align:left">
+                  <div class="text-sm font-bold truncate">${esc(s.name)} <span class="text-xs muted">#${esc(s.rollNo)} · ${esc(s.className)}</span></div>
+                  <div class="text-xs muted truncate">${esc(s.parentName)} · ${esc(formatMoney(s.monthlyFee, state.settings.currency))}/mo</div>
+                </button>
+                <div style="text-align:right;flex-shrink:0">
+                  ${ledger.due > 0
+                    ? `<span class="badge badge-danger">Due ${esc(formatMoney(ledger.due, state.settings.currency))}</span>`
+                    : `<span class="badge badge-success">Clear ✓</span>`}
+                  <div class="text-xs muted" style="margin-top:2px">${ledger.paidMonths} Paid${ledger.dueMonths ? ` · ${ledger.dueMonths} Due` : ''}</div>
+                </div>
+              </div>
+              ${html}
+            </div>
+          `).join('') : `<div class="card empty-state">No students match this filter.</div>`}
+        </div>
+      `;
+
+      container.querySelectorAll('[data-fee-view]').forEach(b => b.onclick = () => { ui.feeViewMode = b.dataset.feeView; renderFees(container); });
+      document.getElementById('btn-year-prev').onclick = () => { ui.feeYear -= 1; renderFees(container); };
+      document.getElementById('btn-year-next').onclick = () => { ui.feeYear += 1; renderFees(container); };
+      document.getElementById('btn-export-monthwise').onclick = () => exportMonthWiseFeesCSV(ui.feeYear);
+      document.getElementById('fee-class').onchange = (e) => { ui.feeClassFilter = e.target.value; renderFees(container); };
+      document.getElementById('fee-search').oninput = (e) => {
+        ui.feeSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        renderFees(container);
+        const next = document.getElementById('fee-search');
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      };
+      container.querySelectorAll('[data-open-month]').forEach(btn => {
+        btn.onclick = () => {
+          const [sid, m] = btn.dataset.openMonth.split('|');
+          openFeeModal(sid, m);
+        };
+      });
+      container.querySelectorAll('[data-view-student-fee]').forEach(btn => {
+        btn.onclick = () => openStudentDetail(btn.dataset.viewStudentFee);
+      });
+      return;
+    }
+
+    // Single-Month Collection View
     let expected = 0, collected = 0;
-    const rows = monthStudents.map(s => {
+    const rows = classStudents.map(s => {
       const fs = getFeeSummary(s, ui.feeMonth);
       expected += fs.total;
       collected += Math.min(fs.paid, fs.total);
@@ -819,7 +1027,13 @@
     });
     const pending = Math.max(0, expected - collected);
     const pct = expected ? Math.round((collected / expected) * 100) : 0;
-    const filtered = rows.filter(r => ui.feeStatusFilter === 'All' || r.status === ui.feeStatusFilter);
+    const filtered = rows.filter(r => {
+      if (ui.feeStatusFilter === 'All') return true;
+      if (ui.feeStatusFilter === 'Unpaid') return r.status === 'Unpaid';
+      if (ui.feeStatusFilter === 'Partial') return r.status === 'Partial';
+      if (ui.feeStatusFilter === 'Paid') return r.status === 'Paid';
+      return true;
+    });
     const pendingRows = rows.filter(r => r.balance > 0);
 
     container.innerHTML = `
@@ -829,6 +1043,11 @@
           <div class="text-xs muted">${formatMonthNice(ui.feeMonth)}</div>
         </div>
         ${pendingRows.length ? `<button id="btn-remind-all" class="btn btn-warn-soft btn-sm">Remind (${pendingRows.length})</button>` : ''}
+      </div>
+
+      <div class="seg-tabs-2">
+        <button data-fee-view="ledger" class="seg-btn">Month-Wise Ledger</button>
+        <button data-fee-view="monthly" class="seg-btn active">Single Month</button>
       </div>
 
       <div class="grid-2">
@@ -860,8 +1079,9 @@
 
       <div class="stack-sm">
         ${filtered.length ? filtered.map(({ student: s, total, paid, balance, status }) => {
-          const bc = status === 'Paid' ? 'badge-success' : status === 'Partial' ? 'badge-warning' : 'badge-danger';
+          const bc = status === 'Paid' ? 'badge-success' : status === 'Partial' ? 'badge-warning' : status === 'Waived' || status === 'N/A' ? 'badge-neutral' : 'badge-danger';
           const remMsg = fillTemplate(getTemplate(state.settings.feeReminderTemplateId, 'fee').body, { student: s.name, parent: s.parentName, className: s.className, month: ui.feeMonth, amount: balance });
+          const yearDue = getStudentYearLedger(s, Number(ui.feeMonth.slice(0, 4)) || ui.feeYear).due;
           return `
             <div class="card">
               <div class="row-between">
@@ -875,17 +1095,19 @@
                 Fee: <strong style="color:var(--text)">${esc(formatMoney(total, state.settings.currency))}</strong>
                 · Paid: <strong class="text-success">${esc(formatMoney(paid, state.settings.currency))}</strong>
                 ${balance > 0 ? ` · Due: <strong class="text-danger">${esc(formatMoney(balance, state.settings.currency))}</strong>` : ''}
+                ${yearDue > balance ? ` · <span class="text-danger">Total Year Due: ${esc(formatMoney(yearDue, state.settings.currency))}</span>` : ''}
               </div>
               <div class="sep-top row-wrap">
                 ${balance > 0 ? `
-                  <button data-collect="${s.id}" class="btn btn-primary btn-sm">Collect Fee</button>
+                  <button data-collect="${s.id}" class="btn btn-primary btn-sm">Manage / Collect</button>
                   <a href="${waUrl(s.phone, remMsg)}" target="_blank" rel="noopener noreferrer" data-fee-rem="${s.id}" data-ch="WhatsApp" class="btn btn-wa-soft btn-sm">${ico.wa} Remind</a>
                   <a href="${smsUrl(s.phone, remMsg)}" data-fee-rem="${s.id}" data-ch="SMS" class="btn btn-outline btn-sm">${ico.sms} SMS</a>
                 ` : `
                   <button data-receipt="${s.id}" class="btn btn-wa-soft btn-sm">${ico.receipt} Receipt</button>
-                  <button data-collect="${s.id}" class="btn btn-outline btn-sm">Add Payment</button>
+                  <button data-collect="${s.id}" class="btn btn-outline btn-sm">Edit Month</button>
                 `}
                 ${paid > 0 && balance > 0 ? `<button data-receipt="${s.id}" class="btn btn-outline btn-sm">${ico.receipt} Receipt</button>` : ''}
+                <button data-view-ledger="${s.id}" class="btn btn-outline btn-sm">Full Record</button>
               </div>
             </div>
           `;
@@ -893,11 +1115,13 @@
       </div>
     `;
 
+    container.querySelectorAll('[data-fee-view]').forEach(b => b.onclick = () => { ui.feeViewMode = b.dataset.feeView; renderFees(container); });
     document.getElementById('fee-month').onchange = (e) => { ui.feeMonth = e.target.value || currentMonthStr(); renderFees(container); };
     document.getElementById('fee-class').onchange = (e) => { ui.feeClassFilter = e.target.value; renderFees(container); };
     container.querySelectorAll('[data-fee-status]').forEach(b => b.onclick = () => { ui.feeStatusFilter = b.dataset.feeStatus; renderFees(container); });
     container.querySelectorAll('[data-collect]').forEach(b => b.onclick = () => openFeeModal(b.dataset.collect, ui.feeMonth));
     container.querySelectorAll('[data-receipt]').forEach(b => b.onclick = () => openReceiptModal(b.dataset.receipt, ui.feeMonth));
+    container.querySelectorAll('[data-view-ledger]').forEach(b => b.onclick = () => openStudentDetail(b.dataset.viewLedger));
     container.querySelectorAll('[data-fee-rem]').forEach(a => a.addEventListener('click', () => {
       const s = state.students.find(x => x.id === a.dataset.feeRem);
       addLog(`Fee Reminder (${a.dataset.ch})`, s ? `${s.name} (${ui.feeMonth})` : '', a.dataset.ch);
@@ -906,6 +1130,7 @@
     const rAll = document.getElementById('btn-remind-all');
     if (rAll) rAll.onclick = () => openFeeReminderQueue(pendingRows);
   }
+
 
   function renderWhatsApp(container) {
     if (!ui.waSelectedGroupId && state.groups.length) ui.waSelectedGroupId = state.groups[0].id;
@@ -1189,7 +1414,10 @@
           <label class="field"><span class="field-label">Parent / Guardian *</span><input required class="input" name="parentName" value="${esc(s?.parentName || '')}" /></label>
           <label class="field"><span class="field-label">WhatsApp / Phone *</span><input required class="input" name="phone" value="${esc(s?.phone || '')}" placeholder="03001234567" /></label>
         </div>
-        <label class="field"><span class="field-label">Notes (Optional)</span><input class="input" name="notes" value="${esc(s?.notes || '')}" placeholder="Bus route, discount..." /></label>
+        <div class="grid-2">
+          <label class="field"><span class="field-label">Admission Month (Optional)</span><input class="input" type="month" name="admissionMonth" value="${esc(s?.admissionMonth || '')}" /></label>
+          <label class="field"><span class="field-label">Notes (Optional)</span><input class="input" name="notes" value="${esc(s?.notes || '')}" placeholder="Bus route, discount..." /></label>
+        </div>
         <div class="grid-2" style="margin-top:4px">
           <button type="button" data-close class="btn btn-outline">Cancel</button>
           <button type="submit" class="btn btn-primary">${s ? 'Save Changes' : 'Add Student'}</button>
@@ -1208,6 +1436,7 @@
           monthlyFee: Math.max(0, Number(fd.get('monthlyFee')) || 0),
           parentName: fd.get('parentName').trim(),
           phone: fd.get('phone').trim(),
+          admissionMonth: String(fd.get('admissionMonth') || '').trim(),
           notes: fd.get('notes').trim()
         };
         if (s) {
@@ -1225,13 +1454,15 @@
     });
   }
 
-  function openStudentDetail(studentId) {
+  function openStudentDetail(studentId, year = ui.studentDetailYear || ui.feeYear) {
     const s = state.students.find(x => x.id === studentId);
     if (!s) return;
+    ui.studentDetailYear = year;
     const fees = state.fees.filter(f => f.studentId === s.id).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     let pCnt = 0, aCnt = 0, lCnt = 0;
     Object.values(state.attendance).forEach(d => { if (d[s.id] === 'P') pCnt++; else if (d[s.id] === 'A') aCnt++; else if (d[s.id] === 'L') lCnt++; });
     const fs = getFeeSummary(s, currentMonthStr());
+    const { ledger, html: monthGridHtml } = renderMonthGridHTML(s, year, 'data-sd-month');
     openModal(`
       <div class="modal-head">
         <div class="min-w-0">
@@ -1249,7 +1480,8 @@
         <div class="receipt-box">
           <div><span class="muted">Parent:</span> <strong>${esc(s.parentName)}</strong></div>
           <div><span class="muted">Phone:</span> <strong>${esc(s.phone)}</strong></div>
-          <div><span class="muted">Monthly Fee:</span> <strong>${esc(formatMoney(s.monthlyFee, state.settings.currency))}</strong> (${fs.status})</div>
+          <div><span class="muted">Monthly Fee:</span> <strong>${esc(formatMoney(s.monthlyFee, state.settings.currency))}</strong> (${fs.status} this month)</div>
+          ${s.admissionMonth ? `<div><span class="muted">Admission Month:</span> <strong>${esc(formatMonthNice(s.admissionMonth))}</strong></div>` : ''}
           ${s.notes ? `<div><span class="muted">Notes:</span> ${esc(s.notes)}</div>` : ''}
         </div>
         <div class="grid-3" style="text-align:center">
@@ -1257,12 +1489,32 @@
           <div class="sub-row" style="flex-direction:column;gap:2px"><strong class="text-danger" style="font-size:18px">${aCnt}</strong><span class="text-xs muted">Absent</span></div>
           <div class="sub-row" style="flex-direction:column;gap:2px"><strong class="text-warning" style="font-size:18px">${lCnt}</strong><span class="text-xs muted">Leave</span></div>
         </div>
+
+        <!-- Month-Wise Fee Record -->
         <div class="stack-sm">
           <div class="row-between">
-            <h4 class="h3">Fee History</h4>
+            <h4 class="h3">Month-Wise Fee Record</h4>
+            <div class="row" style="gap:5px">
+              <button type="button" id="sd-year-prev" class="btn btn-outline btn-sm" style="padding:3px 8px">◀</button>
+              <span class="text-xs font-bold tabular">${year}</span>
+              <button type="button" id="sd-year-next" class="btn btn-outline btn-sm" style="padding:3px 8px">▶</button>
+            </div>
+          </div>
+          <div class="sub-row text-xs">
+            <span>Paid: <strong class="text-success">${esc(formatMoney(ledger.paid, state.settings.currency))}</strong></span>
+            <span>Due: <strong class="${ledger.due > 0 ? 'text-danger' : 'text-success'}">${esc(formatMoney(ledger.due, state.settings.currency))}</strong></span>
+            <span>${ledger.paidMonths} Paid</span>
+          </div>
+          ${monthGridHtml}
+          <div class="text-xs muted">Kisi bhi mahine par tap karein fee jama karne, receipt bhejne, ya edit karne ke liye.</div>
+        </div>
+
+        <div class="stack-sm">
+          <div class="row-between">
+            <h4 class="h3">All Payments History</h4>
             <button id="sd-collect" class="text-xs font-bold text-primary">+ Record Fee</button>
           </div>
-          ${fees.length ? `<div class="receipt-box divider-list">${fees.map(f => `<div class="row-between" style="padding:5px 0"><div><div class="font-bold text-xs">${esc(formatMonthNice(f.month))}</div><div class="text-xs muted">${esc(f.date)} · ${esc(f.method)}</div></div><strong class="text-success text-xs">${esc(formatMoney(f.amount, state.settings.currency))}</strong></div>`).join('')}</div>` : `<div class="text-xs muted">No payments recorded yet.</div>`}
+          ${fees.length ? `<div class="receipt-box divider-list">${fees.map(f => `<div class="row-between" style="padding:5px 0"><div><div class="font-bold text-xs">${esc(formatMonthNice(f.month))}</div><div class="text-xs muted">${esc(f.date)} · ${esc(f.method)}${f.note ? ` · ${esc(f.note)}` : ''}</div></div><strong class="text-success text-xs">${esc(formatMoney(f.amount, state.settings.currency))}</strong></div>`).join('')}</div>` : `<div class="text-xs muted">No payments recorded yet.</div>`}
         </div>
         <div class="grid-2 sep-top">
           <button id="sd-edit" class="btn btn-outline">${ico.edit} Edit</button>
@@ -1271,58 +1523,167 @@
       </div>
     `, (root) => {
       root.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
-      root.querySelector('#sd-collect').onclick = () => openFeeModal(s.id, currentMonthStr());
+      root.querySelector('#sd-year-prev').onclick = () => openStudentDetail(s.id, year - 1);
+      root.querySelector('#sd-year-next').onclick = () => openStudentDetail(s.id, year + 1);
+      root.querySelectorAll('[data-sd-month]').forEach(b => {
+        b.onclick = () => {
+          const [, m] = b.dataset.sdMonth.split('|');
+          openFeeModal(s.id, m, () => openStudentDetail(s.id, year));
+        };
+      });
+      root.querySelector('#sd-collect').onclick = () => openFeeModal(s.id, currentMonthStr(), () => openStudentDetail(s.id, year));
       root.querySelector('#sd-edit').onclick = () => openStudentForm(s.id);
       root.querySelector('#sd-delete').onclick = () => openConfirmModal(`Delete ${s.name}?`, 'Student record and fee history will be removed.', () => {
         state.students = state.students.filter(x => x.id !== s.id);
         state.fees = state.fees.filter(f => f.studentId !== s.id);
+        if (state.feeOverrides) delete state.feeOverrides[s.id];
         Object.keys(state.attendance).forEach(d => delete state.attendance[d][s.id]);
         saveState(); toast('Student deleted'); closeModal(); render();
       });
     });
   }
 
-  function openFeeModal(studentId, month) {
+  function openFeeModal(studentId, month, onBack = null) {
     const s = state.students.find(x => x.id === studentId);
     if (!s) return;
     const fs = getFeeSummary(s, month);
+    const bc = fs.status === 'Paid' ? 'badge-success' : fs.status === 'Partial' ? 'badge-warning' : fs.status === 'Waived' || fs.status === 'N/A' ? 'badge-neutral' : 'badge-danger';
+    const remMsg = fillTemplate(getTemplate(state.settings.feeReminderTemplateId, 'fee').body, {
+      student: s.name, parent: s.parentName, className: s.className, month, amount: fs.balance > 0 ? fs.balance : fs.total
+    });
+
     openModal(`
       <div class="modal-head">
-        <div>
-          <h3 class="h3">Record Fee Payment</h3>
-          <div class="text-xs muted">${esc(s.name)} (${esc(s.className)}) · ${esc(formatMonthNice(month))}</div>
+        <div class="min-w-0">
+          <h3 class="h3 truncate">${esc(s.name)} — ${esc(formatMonthNice(month))}</h3>
+          <div class="text-xs muted">${esc(s.className)} · Roll #${esc(s.rollNo)}</div>
         </div>
         <button data-close class="icon-btn" style="width:32px;height:32px">${ico.close}</button>
       </div>
-      <form id="fee-form" class="modal-body">
-        <div class="sub-row text-xs">
-          <span>Monthly: <strong>${esc(formatMoney(fs.total, state.settings.currency))}</strong></span>
-          <span>Paid: <strong class="text-success">${esc(formatMoney(fs.paid, state.settings.currency))}</strong></span>
-          <span>Due: <strong class="text-danger">${esc(formatMoney(fs.balance, state.settings.currency))}</strong></span>
+      <div class="modal-body">
+        <div class="sub-row">
+          <div class="text-xs">
+            Fee: <strong>${esc(formatMoney(fs.total, state.settings.currency))}</strong>
+            · Paid: <strong class="text-success">${esc(formatMoney(fs.paid, state.settings.currency))}</strong>
+            · Due: <strong class="${fs.balance > 0 ? 'text-danger' : 'text-success'}">${esc(formatMoney(fs.balance, state.settings.currency))}</strong>
+          </div>
+          <span class="badge ${bc}">${esc(fs.status)}</span>
         </div>
-        <div class="grid-2">
-          <label class="field"><span class="field-label">Amount (${esc(state.settings.currency)}) *</span><input required class="input" type="number" min="1" name="amount" value="${fs.balance > 0 ? fs.balance : s.monthlyFee}" /></label>
-          <label class="field"><span class="field-label">Date *</span><input required class="input" type="date" name="date" value="${todayStr()}" /></label>
+
+        <!-- Add Payment Form -->
+        <form id="fee-form" class="stack-sm">
+          <div class="h3" style="font-size:13px">Add Payment (${esc(formatMonthNice(month))})</div>
+          <div class="grid-2">
+            <label class="field"><span class="field-label">Amount (${esc(state.settings.currency)}) *</span><input required class="input" type="number" min="1" name="amount" value="${fs.balance > 0 ? fs.balance : (fs.total || s.monthlyFee)}" /></label>
+            <label class="field"><span class="field-label">Date *</span><input required class="input" type="date" name="date" value="${todayStr()}" /></label>
+          </div>
+          <div class="grid-2">
+            <label class="field"><span class="field-label">Method</span>
+              <select class="select" name="method"><option>Cash</option><option>JazzCash</option><option>Easypaisa</option><option>Bank Transfer</option></select>
+            </label>
+            <label class="field"><span class="field-label">Note / Receipt #</span><input class="input" name="note" placeholder="Optional TID" /></label>
+          </div>
+          <div class="grid-2">
+            ${onBack ? `<button type="button" id="fm-back" class="btn btn-outline">◀ Back</button>` : `<button type="button" data-close class="btn btn-outline">Cancel</button>`}
+            <button type="submit" class="btn btn-wa">Save Payment</button>
+          </div>
+        </form>
+
+        <!-- Existing Payments for this Month -->
+        ${fs.payments.length ? `
+          <div class="stack-sm sep-top">
+            <div class="h3" style="font-size:13px">Saved Payments (${fs.payments.length})</div>
+            <div class="receipt-box divider-list">
+              ${fs.payments.map(p => `
+                <div class="row-between" style="padding:6px 0">
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold">${esc(formatMoney(p.amount, state.settings.currency))} · ${esc(p.method)}</div>
+                    <div class="text-xs muted truncate">${esc(p.date)}${p.note ? ` · ${esc(p.note)}` : ''}</div>
+                  </div>
+                  <button type="button" data-del-pay="${p.id}" class="icon-btn" style="width:30px;height:30px;color:var(--danger);background:var(--danger-soft);border-color:transparent" title="Delete payment">${ico.trash}</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Quick Actions -->
+        <div class="grid-3 sep-top">
+          ${fs.paid > 0 ? `<button type="button" id="fm-receipt" class="btn btn-wa-soft btn-sm">${ico.receipt} Receipt</button>` : `<a href="${waUrl(s.phone, remMsg)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa-soft btn-sm">${ico.wa} Remind</a>`}
+          <a href="${smsUrl(s.phone, remMsg)}" class="btn btn-primary-soft btn-sm">${ico.sms} SMS</a>
+          <button type="button" id="fm-waive" class="btn btn-outline btn-sm">${fs.isWaived ? 'Restore Fee' : 'Waive (Off)'}</button>
         </div>
-        <label class="field"><span class="field-label">Method</span>
-          <select class="select" name="method"><option>Cash</option><option>JazzCash</option><option>Easypaisa</option><option>Bank Transfer</option></select>
-        </label>
-        <label class="field"><span class="field-label">Note / Receipt #</span><input class="input" name="note" placeholder="Optional note or TID" /></label>
-        <div class="grid-2" style="margin-top:4px">
-          <button type="button" data-close class="btn btn-outline">Cancel</button>
-          <button type="submit" class="btn btn-wa">Save Payment</button>
+
+        <!-- Custom Fee Override for this Month -->
+        <div class="stack-sm sep-top">
+          <div class="text-xs font-bold muted">Is Mahine Ki Alag Fee (Optional — Exam fee / Discount)</div>
+          <div class="row">
+            <input id="fm-override-val" class="input flex-1" type="number" min="0" value="${fs.overridden ? fs.total : s.monthlyFee}" />
+            <button type="button" id="fm-override-save" class="btn btn-outline btn-sm">Set Fee</button>
+            ${fs.overridden ? `<button type="button" id="fm-override-reset" class="btn btn-outline btn-sm">Reset</button>` : ''}
+          </div>
         </div>
-      </form>
+      </div>
     `, (root) => {
       root.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
+      const backBtn = root.querySelector('#fm-back');
+      if (backBtn && onBack) backBtn.onclick = onBack;
       root.querySelector('#fee-form').onsubmit = (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        state.fees.push({ id: uid('f'), studentId: s.id, month, amount: Math.max(1, Number(fd.get('amount')) || 0), date: fd.get('date') || todayStr(), method: fd.get('method'), note: fd.get('note').trim() });
-        saveState(); toast('Fee payment saved!', 'success'); render(); openReceiptModal(s.id, month);
+        state.fees.push({
+          id: uid('f'),
+          studentId: s.id,
+          month,
+          amount: Math.max(1, Number(fd.get('amount')) || 0),
+          date: fd.get('date') || todayStr(),
+          method: fd.get('method'),
+          note: fd.get('note').trim()
+        });
+        saveState();
+        toast('Payment saved!', 'success');
+        render();
+        openReceiptModal(s.id, month);
+      };
+      root.querySelectorAll('[data-del-pay]').forEach(btn => {
+        btn.onclick = () => {
+          const pid = btn.dataset.delPay;
+          state.fees = state.fees.filter(f => f.id !== pid);
+          saveState();
+          toast('Payment removed');
+          render();
+          openFeeModal(s.id, month, onBack);
+        };
+      });
+      const rcp = root.querySelector('#fm-receipt');
+      if (rcp) rcp.onclick = () => openReceiptModal(s.id, month);
+      root.querySelector('#fm-waive').onclick = () => {
+        if (!state.feeOverrides) state.feeOverrides = {};
+        if (!state.feeOverrides[s.id]) state.feeOverrides[s.id] = {};
+        if (fs.isWaived) {
+          delete state.feeOverrides[s.id][month];
+          toast('Fee restored for this month');
+        } else {
+          state.feeOverrides[s.id][month] = 0;
+          toast('Fee waived (Off) for this month', 'success');
+        }
+        saveState(); render(); openFeeModal(s.id, month, onBack);
+      };
+      root.querySelector('#fm-override-save').onclick = () => {
+        const val = Math.max(0, Number(root.querySelector('#fm-override-val').value) || 0);
+        if (!state.feeOverrides) state.feeOverrides = {};
+        if (!state.feeOverrides[s.id]) state.feeOverrides[s.id] = {};
+        state.feeOverrides[s.id][month] = val;
+        saveState(); toast(`Fee set to ${formatMoney(val, state.settings.currency)}`, 'success'); render(); openFeeModal(s.id, month, onBack);
+      };
+      const rst = root.querySelector('#fm-override-reset');
+      if (rst) rst.onclick = () => {
+        if (state.feeOverrides && state.feeOverrides[s.id]) delete state.feeOverrides[s.id][month];
+        saveState(); toast('Reset to default monthly fee'); render(); openFeeModal(s.id, month, onBack);
       };
     });
   }
+
 
   function openReceiptModal(studentId, month) {
     const s = state.students.find(x => x.id === studentId);
@@ -1560,8 +1921,9 @@
               <input id="bk-restore" type="file" accept=".json" class="hidden" />
             </label>
             <button id="bk-students" class="btn btn-outline btn-sm">Students CSV (Excel)</button>
-            <button id="bk-fees" class="btn btn-outline btn-sm">Fees CSV (Excel)</button>
+            <button id="bk-fees" class="btn btn-outline btn-sm">Payments CSV</button>
           </div>
+          <button id="bk-fees-year" class="btn btn-outline btn-sm">${ico.download} Month-Wise Fees CSV (${ui.feeYear})</button>
           <button id="bk-wa-self" class="btn btn-wa-soft btn-sm">${ico.wa} Save Quick Summary to My WhatsApp</button>
         </div>
 
@@ -1681,6 +2043,7 @@
         downloadFile('fees.csv', lines.join('\n'), 'text/csv;charset=utf-8');
         toast('Downloaded fees.csv', 'success');
       };
+      root.querySelector('#bk-fees-year').onclick = () => exportMonthWiseFeesCSV(ui.feeYear);
       root.querySelector('#bk-wa-self').onclick = () => {
         const m = currentMonthStr();
         const col = state.fees.filter(f => f.month === m).reduce((a, b) => a + (Number(b.amount) || 0), 0);

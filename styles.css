@@ -708,6 +708,101 @@ code {
   font-size: 13px;
 }
 
+/* Month-wise Fee Ledger Grid */
+.seg-tabs-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.year-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.year-bar .year-label {
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 520px) {
+  .month-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.month-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 7px 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.2;
+  transition: transform 0.08s, border-color 0.15s;
+}
+
+.month-cell:active { transform: scale(0.96); }
+.month-cell .m-name { font-weight: 700; font-size: 12px; }
+.month-cell .m-val { font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.month-cell.paid {
+  background: var(--success-soft);
+  border-color: rgba(21, 128, 61, 0.35);
+  color: var(--success);
+}
+
+.month-cell.partial {
+  background: var(--warning-soft);
+  border-color: rgba(180, 83, 9, 0.35);
+  color: var(--warning);
+}
+
+.month-cell.unpaid {
+  background: var(--danger-soft);
+  border-color: rgba(185, 28, 28, 0.32);
+  color: var(--danger);
+}
+
+.month-cell.waived {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.month-cell.future {
+  background: var(--surface);
+  border-style: dashed;
+  border-color: var(--border);
+  color: var(--placeholder);
+}
+
+.month-cell.current-month {
+  box-shadow: 0 0 0 1.5px var(--primary);
+}
+
 @media print {
   .no-print { display: none !important; }
   body { background: #fff !important; color: #000 !important; }
