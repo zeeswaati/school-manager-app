@@ -1576,21 +1576,28 @@
     return p?.receiptNo ? String(p.receiptNo) : '-';
   }
 
-  function receiptInfo(student, month, last) {
-    const parts = last?.receiptNo ? state.fees.filter(f => f.studentId === student.id && f.receiptNo === last.receiptNo) : (last ? [last] : []);
+  function receiptInfo(student, last) {
+    const parts = !last ? [] : last.receiptNo ? state.fees.filter(f => f.studentId === student.id && f.receiptNo === last.receiptNo) : [last];
     const paid = parts.reduce((t, f) => t + (Number(f.amount) || 0), 0);
+    if (last?.snap) return { ...last.snap, parts, paid, total: last.snap.previous + last.snap.current, remaining: Math.max(0, last.snap.previous + last.snap.current - paid) };
+    const now = currentMonthStr();
     const remaining = getDues(student).total;
-    const monthBefore = getFeeSummary(student, month).balance + parts.filter(f => f.month === month).reduce((t, f) => t + (Number(f.amount) || 0), 0);
-    return { paid, remaining, previous: Math.max(0, remaining + paid - monthBefore), monthBefore };
+    const current = getFeeSummary(student, now).balance + parts.filter(f => f.month === now).reduce((t, f) => t + (Number(f.amount) || 0), 0);
+    return { parts, paid, remaining, current, previous: Math.max(0, remaining + paid - current), total: remaining + paid };
   }
 
-  function receiptText(student, month, last) {
-    const i = receiptInfo(student, month, last);
-    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPichla baqaya: ${money(i.previous)}\n${formatMonthNice(month)} ki fee: ${money(i.monthBefore)}\nKul: ${money(i.previous + i.monthBefore)}\nAap ne jama karwaye: ${money(i.paid)}\nBaqi raqam: ${money(i.remaining)}\nShukriya,\n${state.settings.schoolName}`;
+  function receiptText(student, last) {
+    const i = receiptInfo(student, last);
+    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPichla baqaya: ${money(i.previous)}\nIs mahine ki fee: ${money(i.current)}\nKul wajib: ${money(i.total)}\nAap ne jama karwaye: ${money(i.paid)}\nBaqi raqam: ${money(i.remaining)}\nShukriya,\n${state.settings.schoolName}`;
   }
 
   function payFee(student, month, amount, info) {
-    const due = getDues(student).months;
+    const before = getDues(student);
+    const now = currentMonthStr();
+    const extra = month > now ? getFeeSummary(student, month).balance : 0;
+    const current = (before.months.find(x => x.month === now)?.balance || 0) + extra;
+    const snap = { previous: before.total + extra - current, current };
+    const due = before.months;
     if (!due.some(x => x.month === month)) due.push({ month, balance: getFeeSummary(student, month).balance });
     due.sort((a, b) => a.month.localeCompare(b.month));
     const parts = [];
@@ -1603,7 +1610,7 @@
       const own = parts.find(p => p.month === month);
       if (own) own.amount += left; else parts.push({ month, amount: left });
     }
-    parts.forEach(p => state.fees.push({ id: uid('f'), studentId: student.id, ...p, ...info }));
+    parts.forEach(p => state.fees.push({ id: uid('f'), studentId: student.id, ...p, ...info, snap }));
   }
 
   function openFeeModal(studentId, month, onBack = null) {
@@ -1755,8 +1762,8 @@
     const fs = getFeeSummary(s, month);
     const lastDate = payments[payments.length - 1]?.date || todayStr();
     const last = (rno && state.fees.find(f => f.studentId === s.id && f.receiptNo === rno)) || payments[payments.length - 1];
-    const info = receiptInfo(s, month, last);
-    const waMsg = receiptText(s, month, last);
+    const info = receiptInfo(s, last);
+    const waMsg = receiptText(s, last);
     openModal(`
       <div class="modal-head no-print">
         <h3 class="h3">Fee Receipt</h3>
@@ -1766,19 +1773,19 @@
         <div class="receipt-box">
           <div class="receipt-head">
             <div style="font-size:15px;font-weight:800">${esc(state.settings.schoolName)}</div>
-            <div class="text-xs muted">Fee Receipt · ${esc(formatMonthNice(month))}</div>
+            <div class="text-xs muted">Fee Receipt · ${esc(last?.date || todayStr())}</div>
           </div>
           <div class="row-between"><span class="muted">Receipt No</span><strong>${esc(receiptNo(last))}</strong></div>
           <div class="row-between"><span class="muted">Student</span><strong>${esc(s.name)} (#${esc(s.rollNo)})</strong></div>
           <div class="row-between"><span class="muted">Class</span><strong>${esc(s.className)}</strong></div>
           <div class="row-between"><span class="muted">Parent</span><strong>${esc(s.parentName)}</strong></div>
           <div class="row-between"><span class="muted">Monthly Fee</span><strong>${esc(formatMoney(fs.total, state.settings.currency))}</strong></div>
-          <div class="row-between"><span class="muted">Total Paid</span><strong class="text-success">${esc(formatMoney(fs.paid, state.settings.currency))}</strong></div>
           <div class="row-between"><span class="muted">Pichla Baqaya</span><strong>${esc(money(info.previous))}</strong></div>
-          <div class="row-between"><span class="muted">Is Receipt Mein Jama</span><strong>${esc(money(info.paid))}</strong></div>
-          <div class="row-between"><span class="muted">Kul Baqi</span><strong>${esc(money(info.remaining))}</strong></div>
-          <div class="row-between"><span class="muted">Month Balance</span><strong class="${fs.balance ? 'text-danger' : 'text-success'}">${esc(formatMoney(fs.balance, state.settings.currency))}</strong></div>
-          ${payments.length ? `<div class="sep-top stack-sm" style="gap:4px">${payments.map(p => `<div class="row-between text-xs muted"><span>${esc(p.date)} · ${esc(p.method)}</span><span>${esc(formatMoney(p.amount, state.settings.currency))}</span></div>`).join('')}</div>` : ''}
+          <div class="row-between"><span class="muted">Is Mahine Ki Fee</span><strong>${esc(money(info.current))}</strong></div>
+          <div class="row-between"><span class="muted">Kul Wajib</span><strong>${esc(money(info.total))}</strong></div>
+          <div class="row-between"><span class="muted">Jama Karwaye</span><strong class="text-success">${esc(money(info.paid))}</strong></div>
+          <div class="row-between"><span class="muted">Baqi Raqam</span><strong class="text-danger">${esc(money(info.remaining))}</strong></div>
+          <div class="sep-top stack-sm" style="gap:4px"><div class="text-xs muted">Jama raqam in mahinon mein kati:</div>${info.parts.map(p => `<div class="row-between text-xs muted"><span>${esc(formatMonthNice(p.month))} · ${esc(p.method)}</span><span>${esc(money(p.amount))}</span></div>`).join('')}</div>
         </div>
         <div class="grid-3 no-print">
           <a href="${waUrl(s.phone, waMsg)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
