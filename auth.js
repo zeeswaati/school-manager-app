@@ -58,7 +58,7 @@
 
   function login() {
     const u = input('Username'), p = input('Password', 'password');
-    screen('Alsuffa International Public School', u, p, button('Login', async () => {
+    screen('Al-Suffah International Public School', u, p, button('Login', async () => {
       const user = load().users.find(x => x.username === u.value.trim().toLowerCase());
       if (!user || user.pass !== await hash(p.value.trim())) return alert('Username ya password ghalat hai');
       sessionStorage.setItem(SES, user.username);
