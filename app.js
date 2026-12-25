@@ -1562,20 +1562,48 @@
     return d.months.map(x => `- ${formatMonthNice(x.month)}: ${formatMoney(x.balance, state.settings.currency)}`).join('\n');
   }
 
+  function money(n) {
+    return formatMoney(n, state.settings.currency);
+  }
+
   function reminderText(student) {
     const d = getDues(student);
-    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className}) ki fee pending hai:\n${duesLines(d)}\nTotal baqaya: ${formatMoney(d.total, state.settings.currency)}\nBaraye meharbani jald jama karwa dein.\n${state.settings.schoolName}`;
+    const cur = d.months.find(x => x.month === currentMonthStr())?.balance || 0;
+    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className})\nPichla baqaya: ${money(d.total - cur)}\nIs mahine ki fee baqi: ${money(cur)}\nKul baqaya: ${money(d.total)}\n${duesLines(d)}\nBaraye meharbani jald jama karwa dein.\n${state.settings.schoolName}`;
   }
 
   function receiptNo(p) {
-    if (!p) return '-';
-    return p.receiptNo ? String(p.receiptNo) : '-';
+    return p?.receiptNo ? String(p.receiptNo) : '-';
   }
 
-  function receiptText(student, amount, date, no) {
-    const d = getDues(student);
-    const rest = d.total ? `Total baqaya: ${formatMoney(d.total, state.settings.currency)}\n${duesLines(d)}` : 'Koi fee baqaya nahi.';
-    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className}) ki fee ${formatMoney(amount, state.settings.currency)} wasool ho gayi (${date}).\nReceipt No: ${no}\n${rest}\nShukriya,\n${state.settings.schoolName}`;
+  function receiptInfo(student, month, last) {
+    const parts = last?.receiptNo ? state.fees.filter(f => f.studentId === student.id && f.receiptNo === last.receiptNo) : (last ? [last] : []);
+    const paid = parts.reduce((t, f) => t + (Number(f.amount) || 0), 0);
+    const remaining = getDues(student).total;
+    const monthBefore = getFeeSummary(student, month).balance + parts.filter(f => f.month === month).reduce((t, f) => t + (Number(f.amount) || 0), 0);
+    return { paid, remaining, previous: Math.max(0, remaining + paid - monthBefore), monthBefore };
+  }
+
+  function receiptText(student, month, last) {
+    const i = receiptInfo(student, month, last);
+    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPichla baqaya: ${money(i.previous)}\n${formatMonthNice(month)} ki fee: ${money(i.monthBefore)}\nKul: ${money(i.previous + i.monthBefore)}\nAap ne jama karwaye: ${money(i.paid)}\nBaqi raqam: ${money(i.remaining)}\nShukriya,\n${state.settings.schoolName}`;
+  }
+
+  function payFee(student, month, amount, info) {
+    const due = getDues(student).months;
+    if (!due.some(x => x.month === month)) due.push({ month, balance: getFeeSummary(student, month).balance });
+    due.sort((a, b) => a.month.localeCompare(b.month));
+    const parts = [];
+    let left = amount;
+    for (const x of due) {
+      const take = Math.min(left, x.balance);
+      if (take > 0) { parts.push({ month: x.month, amount: take }); left -= take; }
+    }
+    if (left > 0) {
+      const own = parts.find(p => p.month === month);
+      if (own) own.amount += left; else parts.push({ month, amount: left });
+    }
+    parts.forEach(p => state.fees.push({ id: uid('f'), studentId: student.id, ...p, ...info }));
   }
 
   function openFeeModal(studentId, month, onBack = null) {
@@ -1604,6 +1632,7 @@
         </div>
 
         <!-- Add Payment Form -->
+        <div class="text-xs font-bold">Kul baqaya (pichle samet): ${esc(money(getDues(s).total))}</div>
         <form id="fee-form" class="stack-sm">
           <label class="field"><span class="field-label">Receipt No *</span><input required class="input" name="receiptNo" /></label>
           <div class="h3" style="font-size:13px">Add Payment (${esc(formatMonthNice(month))})</div>
@@ -1668,12 +1697,8 @@
         const rno = String(fd.get('receiptNo')).trim();
         if (!rno) return toast('Receipt No likhein');
         if (state.fees.some(f => String(f.receiptNo) === rno)) return toast('Ye Receipt No pehle se mojood hai');
-        state.fees.push({
-          id: uid('f'),
-          receiptNo: String(fd.get('receiptNo')).trim(),
-          studentId: s.id,
-          month,
-          amount: Math.max(1, Number(fd.get('amount')) || 0),
+        payFee(s, month, Math.max(1, Number(fd.get('amount')) || 0), {
+          receiptNo: rno,
           date: fd.get('date') || todayStr(),
           method: fd.get('method'),
           note: fd.get('note').trim()
@@ -1681,7 +1706,7 @@
         saveState();
         toast('Payment saved!', 'success');
         render();
-        openReceiptModal(s.id, month);
+        openReceiptModal(s.id, month, rno);
       };
       root.querySelectorAll('[data-del-pay]').forEach(btn => {
         btn.onclick = () => {
@@ -1723,13 +1748,15 @@
   }
 
 
-  function openReceiptModal(studentId, month) {
+  function openReceiptModal(studentId, month, rno) {
     const s = state.students.find(x => x.id === studentId);
     if (!s) return;
     const payments = state.fees.filter(f => f.studentId === s.id && f.month === month);
     const fs = getFeeSummary(s, month);
     const lastDate = payments[payments.length - 1]?.date || todayStr();
-    const waMsg = receiptText(s, payments[payments.length - 1]?.amount || 0, lastDate, receiptNo(payments[payments.length - 1]));
+    const last = (rno && state.fees.find(f => f.studentId === s.id && f.receiptNo === rno)) || payments[payments.length - 1];
+    const info = receiptInfo(s, month, last);
+    const waMsg = receiptText(s, month, last);
     openModal(`
       <div class="modal-head no-print">
         <h3 class="h3">Fee Receipt</h3>
@@ -1741,13 +1768,16 @@
             <div style="font-size:15px;font-weight:800">${esc(state.settings.schoolName)}</div>
             <div class="text-xs muted">Fee Receipt · ${esc(formatMonthNice(month))}</div>
           </div>
-          <div class="row-between"><span class="muted">Receipt No</span><strong>${esc(receiptNo(payments[payments.length - 1]))}</strong></div>
+          <div class="row-between"><span class="muted">Receipt No</span><strong>${esc(receiptNo(last))}</strong></div>
           <div class="row-between"><span class="muted">Student</span><strong>${esc(s.name)} (#${esc(s.rollNo)})</strong></div>
           <div class="row-between"><span class="muted">Class</span><strong>${esc(s.className)}</strong></div>
           <div class="row-between"><span class="muted">Parent</span><strong>${esc(s.parentName)}</strong></div>
           <div class="row-between"><span class="muted">Monthly Fee</span><strong>${esc(formatMoney(fs.total, state.settings.currency))}</strong></div>
           <div class="row-between"><span class="muted">Total Paid</span><strong class="text-success">${esc(formatMoney(fs.paid, state.settings.currency))}</strong></div>
-          <div class="row-between"><span class="muted">Balance Due</span><strong class="${fs.balance ? 'text-danger' : 'text-success'}">${esc(formatMoney(fs.balance, state.settings.currency))}</strong></div>
+          <div class="row-between"><span class="muted">Pichla Baqaya</span><strong>${esc(money(info.previous))}</strong></div>
+          <div class="row-between"><span class="muted">Is Receipt Mein Jama</span><strong>${esc(money(info.paid))}</strong></div>
+          <div class="row-between"><span class="muted">Kul Baqi</span><strong>${esc(money(info.remaining))}</strong></div>
+          <div class="row-between"><span class="muted">Month Balance</span><strong class="${fs.balance ? 'text-danger' : 'text-success'}">${esc(formatMoney(fs.balance, state.settings.currency))}</strong></div>
           ${payments.length ? `<div class="sep-top stack-sm" style="gap:4px">${payments.map(p => `<div class="row-between text-xs muted"><span>${esc(p.date)} · ${esc(p.method)}</span><span>${esc(formatMoney(p.amount, state.settings.currency))}</span></div>`).join('')}</div>` : ''}
         </div>
         <div class="grid-3 no-print">
