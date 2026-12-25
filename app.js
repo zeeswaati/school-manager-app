@@ -1080,7 +1080,7 @@
       <div class="stack-sm">
         ${filtered.length ? filtered.map(({ student: s, total, paid, balance, status }) => {
           const bc = status === 'Paid' ? 'badge-success' : status === 'Partial' ? 'badge-warning' : status === 'Waived' || status === 'N/A' ? 'badge-neutral' : 'badge-danger';
-          const remMsg = fillTemplate(getTemplate(state.settings.feeReminderTemplateId, 'fee').body, { student: s.name, parent: s.parentName, className: s.className, month: ui.feeMonth, amount: balance });
+          const remMsg = reminderText(s);
           const yearDue = getStudentYearLedger(s, Number(ui.feeMonth.slice(0, 4)) || ui.feeYear).due;
           return `
             <div class="card">
@@ -1543,14 +1543,42 @@
     });
   }
 
+  function getDues(student) {
+    const now = currentMonthStr();
+    const paidMonths = state.fees.filter(f => f.studentId === student.id).map(f => f.month).sort();
+    const start = student.admissionMonth || paidMonths[0] || now;
+    let [y, m] = now.split('-').map(Number);
+    const months = [];
+    for (let i = 0; i < 12; i++) {
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      const balance = key >= start || (state.feeOverrides?.[student.id]?.[key] > 0) ? getFeeSummary(student, key).balance : 0;
+      if (balance > 0) months.unshift({ month: key, balance });
+      if (--m === 0) { m = 12; y--; }
+    }
+    return { months, total: months.reduce((t, x) => t + x.balance, 0) };
+  }
+
+  function duesLines(d) {
+    return d.months.map(x => `- ${formatMonthNice(x.month)}: ${formatMoney(x.balance, state.settings.currency)}`).join('\n');
+  }
+
+  function reminderText(student) {
+    const d = getDues(student);
+    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className}) ki fee pending hai:\n${duesLines(d)}\nTotal baqaya: ${formatMoney(d.total, state.settings.currency)}\nBaraye meharbani jald jama karwa dein.\n${state.settings.schoolName}`;
+  }
+
+  function receiptText(student, amount, date) {
+    const d = getDues(student);
+    const rest = d.total ? `Total baqaya: ${formatMoney(d.total, state.settings.currency)}\n${duesLines(d)}` : 'Koi fee baqaya nahi.';
+    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className}) ki fee ${formatMoney(amount, state.settings.currency)} wasool ho gayi (${date}).\n${rest}\nShukriya,\n${state.settings.schoolName}`;
+  }
+
   function openFeeModal(studentId, month, onBack = null) {
     const s = state.students.find(x => x.id === studentId);
     if (!s) return;
     const fs = getFeeSummary(s, month);
     const bc = fs.status === 'Paid' ? 'badge-success' : fs.status === 'Partial' ? 'badge-warning' : fs.status === 'Waived' || fs.status === 'N/A' ? 'badge-neutral' : 'badge-danger';
-    const remMsg = fillTemplate(getTemplate(state.settings.feeReminderTemplateId, 'fee').body, {
-      student: s.name, parent: s.parentName, className: s.className, month, amount: fs.balance > 0 ? fs.balance : fs.total
-    });
+    const remMsg = reminderText(s);
 
     openModal(`
       <div class="modal-head">
@@ -1691,7 +1719,7 @@
     const payments = state.fees.filter(f => f.studentId === s.id && f.month === month);
     const fs = getFeeSummary(s, month);
     const lastDate = payments[payments.length - 1]?.date || todayStr();
-    const waMsg = fillTemplate(getTemplate(state.settings.feeReceiptTemplateId, 'receipt').body, { student: s.name, parent: s.parentName, className: s.className, month, amount: fs.paid, date: lastDate });
+    const waMsg = receiptText(s, payments[payments.length - 1]?.amount || 0, lastDate);
     openModal(`
       <div class="modal-head no-print">
         <h3 class="h3">Fee Receipt</h3>
@@ -1713,6 +1741,7 @@
         </div>
         <div class="grid-3 no-print">
           <a href="${waUrl(s.phone, waMsg)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
+          <a href="${smsUrl(s.phone, waMsg)}" class="btn btn-primary btn-sm">${ico.sms} SMS</a>
           <button id="rcp-copy" class="btn btn-outline btn-sm">${ico.copy} Copy</button>
           <button id="rcp-print" class="btn btn-outline btn-sm">Print</button>
         </div>
@@ -1735,14 +1764,12 @@
     })), dateStr);
   }
 
-  function openFeeReminderQueue(pendingRows) {
-    if (!pendingRows.length) return toast('No pending fees!');
-    const tpl = getTemplate(state.settings.feeReminderTemplateId, 'fee').body;
-    openQueueModal(`Fee Reminders (${formatMonthNice(ui.feeMonth)})`, pendingRows.map(r => ({
-      studentId: r.student.id, name: r.student.name, className: r.student.className, parentName: r.student.parentName, phone: r.student.phone,
-      text: fillTemplate(tpl, { student: r.student.name, parent: r.student.parentName, className: r.student.className, month: ui.feeMonth, amount: r.balance }),
-      sent: false
-    })), null);
+  function openFeeReminderQueue() {
+    const items = state.students.map(st => ({ st, d: getDues(st) })).filter(x => x.d.total > 0)
+      .sort((a, b) => b.d.months.length - a.d.months.length)
+      .map(({ st }) => ({ studentId: st.id, name: st.name, className: st.className, parentName: st.parentName, phone: st.phone, text: reminderText(st), sent: false }));
+    if (!items.length) return toast('No pending fees!');
+    openQueueModal('Fee Reminders', items, null);
   }
 
   function openQueueModal(title, items, absentDate = null) {
