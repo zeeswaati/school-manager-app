@@ -1,6 +1,6 @@
 {
-  "name": "Alsuffa International Public School",
-  "short_name": "Alsuffa School",
+  "name": "Al-Suffah International Public School",
+  "short_name": "Al-Suffah School",
   "description": "Manage students, daily attendance, absent SMS/WhatsApp alerts, monthly fees, and parent groups — works offline with cloud sync backup.",
   "start_url": "./index.html",
   "scope": "./",
