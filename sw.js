@@ -1,9 +1,10 @@
-const CACHE_NAME = 'school-manager-v3';
+const CACHE_NAME = 'school-manager-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './auth.js',
   './cloud-sync.js',
   './manifest.json',
   './icons/icon-192.png',

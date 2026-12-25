@@ -124,7 +124,7 @@
       isDemo: true,
       updatedAt: Date.now(),
       settings: {
-        schoolName: 'Al-Noor Public School',
+        schoolName: 'Alsuffa International Public School',
         schoolPhone: '0300-0000000',
         countryCode: '92',
         currency: 'Rs.',
@@ -2165,6 +2165,14 @@
     else if (ui.tab === 'whatsapp') renderWhatsApp(c);
   }
 
+  let smResolve;
+  window.SM = {
+    ready: new Promise(r => { smResolve = r; }),
+    getAuth: () => state.auth,
+    setAuth: async a => { state.auth = a; await saveState(); },
+    openCloud: () => openCloudModal()
+  };
+
   async function boot() {
     // Wire nav
     document.querySelectorAll('.nav-btn').forEach(btn => btn.onclick = () => switchTab(btn.dataset.tab));
@@ -2175,6 +2183,7 @@
     // Load durable state from IndexedDB
     const [saved, savedMeta] = await Promise.all([store.loadLocalState(), store.loadMeta()]);
     if (saved) state = normalizeState(saved);
+    if (state.settings.schoolName === 'Al-Noor Public School') state.settings.schoolName = 'Alsuffa International Public School';
     if (savedMeta) meta = { ...meta, ...savedMeta };
     applyTheme();
     render();
@@ -2222,5 +2231,5 @@
     }
   }
 
-  boot();
+  boot().then(smResolve);
 })();

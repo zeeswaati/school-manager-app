@@ -184,6 +184,10 @@ window.SchoolStorage = (() => {
         try {
           const remote = await pullFromCloud();
           if (remote && onRemoteData) onRemoteData(remote);
+          const ref = mods.doc(fbDb, 'users', user.uid, 'schoolData', 'main');
+          mods.onSnapshot(ref, (snap) => {
+            if (snap.exists() && !snap.metadata.hasPendingWrites && onRemoteData) onRemoteData(snap.data());
+          }, () => {});
           status = {
             ...status,
             mode: 'synced',
