@@ -1569,7 +1569,7 @@
 
   function receiptNo(p) {
     if (!p) return '-';
-    return p.receiptNo ? String(p.receiptNo).padStart(4, '0') : p.id.slice(-6).toUpperCase();
+    return p.receiptNo ? String(p.receiptNo) : '-';
   }
 
   function receiptText(student, amount, date, no) {
@@ -1605,6 +1605,7 @@
 
         <!-- Add Payment Form -->
         <form id="fee-form" class="stack-sm">
+          <label class="field"><span class="field-label">Receipt No *</span><input required class="input" name="receiptNo" /></label>
           <div class="h3" style="font-size:13px">Add Payment (${esc(formatMonthNice(month))})</div>
           <div class="grid-2">
             <label class="field"><span class="field-label">Amount (${esc(state.settings.currency)}) *</span><input required class="input" type="number" min="1" name="amount" value="${fs.balance > 0 ? fs.balance : (fs.total || s.monthlyFee)}" /></label>
@@ -1614,7 +1615,7 @@
             <label class="field"><span class="field-label">Method</span>
               <select class="select" name="method"><option>Cash</option><option>JazzCash</option><option>Easypaisa</option><option>Bank Transfer</option></select>
             </label>
-            <label class="field"><span class="field-label">Note / Receipt #</span><input class="input" name="note" placeholder="Optional TID" /></label>
+            <label class="field"><span class="field-label">Note / TID</span><input class="input" name="note" placeholder="Optional TID" /></label>
           </div>
           <div class="grid-2">
             ${onBack ? `<button type="button" id="fm-back" class="btn btn-outline">◀ Back</button>` : `<button type="button" data-close class="btn btn-outline">Cancel</button>`}
@@ -1664,9 +1665,12 @@
       root.querySelector('#fee-form').onsubmit = (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        const rno = String(fd.get('receiptNo')).trim();
+        if (!rno) return toast('Receipt No likhein');
+        if (state.fees.some(f => String(f.receiptNo) === rno)) return toast('Ye Receipt No pehle se mojood hai');
         state.fees.push({
           id: uid('f'),
-          receiptNo: state.fees.reduce((n, f) => Math.max(n, f.receiptNo || 0), 0) + 1,
+          receiptNo: String(fd.get('receiptNo')).trim(),
           studentId: s.id,
           month,
           amount: Math.max(1, Number(fd.get('amount')) || 0),
