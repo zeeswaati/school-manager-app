@@ -124,7 +124,7 @@
       isDemo: true,
       updatedAt: Date.now(),
       settings: {
-        schoolName: 'Alsuffa International Public School',
+        schoolName: 'Al-Suffah International Public School',
         schoolPhone: '0300-0000000',
         countryCode: '92',
         currency: 'Rs.',
@@ -1567,10 +1567,15 @@
     return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className}) ki fee pending hai:\n${duesLines(d)}\nTotal baqaya: ${formatMoney(d.total, state.settings.currency)}\nBaraye meharbani jald jama karwa dein.\n${state.settings.schoolName}`;
   }
 
-  function receiptText(student, amount, date) {
+  function receiptNo(p) {
+    if (!p) return '-';
+    return p.receiptNo ? String(p.receiptNo).padStart(4, '0') : p.id.slice(-6).toUpperCase();
+  }
+
+  function receiptText(student, amount, date, no) {
     const d = getDues(student);
     const rest = d.total ? `Total baqaya: ${formatMoney(d.total, state.settings.currency)}\n${duesLines(d)}` : 'Koi fee baqaya nahi.';
-    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className}) ki fee ${formatMoney(amount, state.settings.currency)} wasool ho gayi (${date}).\n${rest}\nShukriya,\n${state.settings.schoolName}`;
+    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className}) ki fee ${formatMoney(amount, state.settings.currency)} wasool ho gayi (${date}).\nReceipt No: ${no}\n${rest}\nShukriya,\n${state.settings.schoolName}`;
   }
 
   function openFeeModal(studentId, month, onBack = null) {
@@ -1661,6 +1666,7 @@
         const fd = new FormData(e.target);
         state.fees.push({
           id: uid('f'),
+          receiptNo: state.fees.reduce((n, f) => Math.max(n, f.receiptNo || 0), 0) + 1,
           studentId: s.id,
           month,
           amount: Math.max(1, Number(fd.get('amount')) || 0),
@@ -1719,7 +1725,7 @@
     const payments = state.fees.filter(f => f.studentId === s.id && f.month === month);
     const fs = getFeeSummary(s, month);
     const lastDate = payments[payments.length - 1]?.date || todayStr();
-    const waMsg = receiptText(s, payments[payments.length - 1]?.amount || 0, lastDate);
+    const waMsg = receiptText(s, payments[payments.length - 1]?.amount || 0, lastDate, receiptNo(payments[payments.length - 1]));
     openModal(`
       <div class="modal-head no-print">
         <h3 class="h3">Fee Receipt</h3>
@@ -1731,6 +1737,7 @@
             <div style="font-size:15px;font-weight:800">${esc(state.settings.schoolName)}</div>
             <div class="text-xs muted">Fee Receipt · ${esc(formatMonthNice(month))}</div>
           </div>
+          <div class="row-between"><span class="muted">Receipt No</span><strong>${esc(receiptNo(payments[payments.length - 1]))}</strong></div>
           <div class="row-between"><span class="muted">Student</span><strong>${esc(s.name)} (#${esc(s.rollNo)})</strong></div>
           <div class="row-between"><span class="muted">Class</span><strong>${esc(s.className)}</strong></div>
           <div class="row-between"><span class="muted">Parent</span><strong>${esc(s.parentName)}</strong></div>
@@ -2210,7 +2217,7 @@
     // Load durable state from IndexedDB
     const [saved, savedMeta] = await Promise.all([store.loadLocalState(), store.loadMeta()]);
     if (saved) state = normalizeState(saved);
-    if (state.settings.schoolName === 'Al-Noor Public School') state.settings.schoolName = 'Alsuffa International Public School';
+    if (state.settings.schoolName === 'Al-Noor Public School') state.settings.schoolName = 'Al-Suffah International Public School';
     if (savedMeta) meta = { ...meta, ...savedMeta };
     applyTheme();
     render();
