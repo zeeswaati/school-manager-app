@@ -2356,6 +2356,19 @@
     return `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${['Date', 'Tafseel', 'Income', 'Kharcha'].map(h => cell(`<b>${h}</b>`)).join('')}</tr>${rows}<tr>${cell('')}${cell('<b>Total</b>')}${cell(`<b>${num(d.fee + d.other) || 0}</b>`, true)}${cell(`<b>${num(d.expense) || 0}</b>`, true)}</tr></table>`;
   }
 
+  function feeTable(month) {
+    const cell = (v, i) => `<td style="border:1px solid #888;padding:3px 4px;${i ? 'text-align:right' : ''}">${v}</td>`;
+    const tr = (cols, bold) => `<tr>${cols.map((v, i) => cell(bold ? `<b>${v}</b>` : v, i)).join('')}</tr>`;
+    const total = [0, 0, 0];
+    const body = state.students.map(s => {
+      const cur = getFeeSummary(s, month).balance;
+      const old = getDues(s).months.filter(x => x.month < month).reduce((t, x) => t + x.balance, 0);
+      [cur, old, cur + old].forEach((n, i) => { total[i] += n; });
+      return tr([esc(s.name), ...[cur, old, cur + old].map(n => n.toLocaleString('en-US'))]);
+    }).join('');
+    return `<table style="width:100%;border-collapse:collapse;font-size:12px">${tr(['Student', 'Is mahine baqi', 'Purane dues', 'Kul baqi'], true)}${body}${tr(['Total', ...total.map(n => n.toLocaleString('en-US'))], true)}</table>`;
+  }
+
   function printHisab(month, d, lines) {
     document.getElementById('hisab-print')?.remove();
     const box = document.createElement('div');
@@ -2363,6 +2376,9 @@
     box.innerHTML = `<style>#hisab-print{display:none}@media print{body>*:not(#hisab-print){display:none!important}body{background:#fff!important}#hisab-print{display:block;color:#000;background:#fff;padding:8px;font-family:sans-serif}}</style>
       <h2 style="text-align:center;margin:0">${esc(state.settings.schoolName)}</h2>
       <p style="text-align:center">Income aur Kharcha Report: ${esc(formatMonthNice(month))}</p>
+      <h3>Fee aur Dues</h3>
+      ${feeTable(month)}
+      <h3>Income aur Kharcha</h3>
       ${hisabTable(d, false)}
       <h3>Summary</h3>
       <table style="width:100%;font-size:12px">${lines.map(([a, b]) => `<tr><td>${esc(a)}</td><td style="text-align:right"><b>${esc(money(b))}</b></td></tr>`).join('')}</table>
@@ -2382,10 +2398,9 @@
       <div class="row-between" style="padding:16px 16px 0"><h3>Hisaab</h3><button id="h-close" class="icon-btn">✕</button></div>
       <div class="modal-body stack-sm">
         <input id="h-month" type="month" class="input" value="${esc(month)}" />
-        <strong>Final Report</strong>
-        ${lines.map(([a, b]) => row(esc(a), `<strong>${esc(money(b))}</strong>`)).join('')}
-        <button id="h-copy" class="btn btn-outline">Report Copy karein</button>
-        <strong>Income / Kharcha add karein</strong>
+        <strong>${esc(formatMonthNice(month))} Fee aur Purane Dues</strong>
+        ${feeTable(month)}
+        <strong>➕ Kharcha (Expenditure) / Income add karein</strong>
         <form id="h-form" class="stack-sm">
           <select name="type" class="input"><option value="expense">Kharcha</option><option value="income">Dusri Income</option></select>
           <input name="date" type="date" class="input" value="${esc(todayStr())}" required />
@@ -2395,7 +2410,10 @@
         </form>
         <strong>Income aur Kharcha (date wise)</strong>
         ${hisabTable(d, true)}
-        <button id="h-print" class="btn btn-primary">🖨️ Mahine ki Report Print karein</button>
+        <strong>Month End Summary</strong>
+        ${lines.map(([a, b]) => row(esc(a), `<strong>${esc(money(b))}</strong>`)).join('')}
+        <button id="h-print" class="btn btn-primary">🖨️ Report Print karein</button>
+        <button id="h-copy" class="btn btn-outline">Report Copy karein</button>
       </div>`, root => {
       root.querySelector('#h-close').onclick = closeModal;
       root.querySelector('#h-month').onchange = e => openHisab(e.target.value || currentMonthStr());
@@ -2428,6 +2446,5 @@
     last.before(btn);
   }
 
-  addHisabTab();
-  boot().then(smResolve);
+  boot().then(() => { addHisabTab(); smResolve(); });
 })();
