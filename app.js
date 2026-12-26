@@ -86,33 +86,33 @@
     return [
       {
         id: 'tpl_absent',
-        name: 'Absent Alert (Gair-Hazri)',
+        name: 'Absent Alert (Non-Attendance)',
         category: 'absent',
-        body: 'Assalam-o-Alaikum {parent} sahab/sahiba,\nAaj ({date}) aap ka bacha/bachi {student} ({class}) school se absent hai. Baraye meharbani waja bata dein.\nShukriya,\n{school}'
+        body: 'Dear {parent},\nThis is to inform you that {student} ({class}) is absent from school today ({date}). Kindly share the reason.\nThank you,\n{school}'
       },
       {
         id: 'tpl_fee_remind',
         name: 'Fee Reminder',
         category: 'fee',
-        body: 'Assalam-o-Alaikum {parent},\nReminder: {student} ({class}) ki {month} ki fee {amount} pending hai. Baraye meharbani jald jama karwa dein.\nShukriya,\n{school}'
+        body: 'Dear {parent},\nFee reminder: the {month} fee of {amount} for {student} ({class}) is outstanding. Kindly pay at your earliest.\nThank you,\n{school}'
       },
       {
         id: 'tpl_fee_paid',
         name: 'Fee Paid Receipt',
         category: 'receipt',
-        body: 'Assalam-o-Alaikum {parent},\n{student} ({class}) ki {month} ki fee {amount} wasool ho gayi hai. Date: {date}.\nShukriya,\n{school}'
+        body: 'Dear {parent},\nWe have received the {month} fee of {amount} for {student} ({class}) on {date}.\nThank you,\n{school}'
       },
       {
         id: 'tpl_holiday',
         name: 'Holiday Notice (Chutti)',
         category: 'group',
-        body: 'Assalam-o-Alaikum Parents,\nItela di jati hai ke {date} ko school band rahega. School next working day par apne waqt par khulega.\nShukriya,\n{school}'
+        body: 'Dear Parents,\nThe school will remain closed on {date} and will reopen on the next working day.\nThank you,\n{school}'
       },
       {
         id: 'tpl_ptm',
         name: 'Parent Meeting (PTM)',
         category: 'group',
-        body: 'Assalam-o-Alaikum Parents,\n{class} ki Parent-Teacher Meeting {date} ko subah 9:00 baje school mein hogi. Tashreef laana zaroori hai.\nShukriya,\n{school}'
+        body: 'Dear Parents,\nThe Parent-Teacher Meeting for {class} will be held on {date} at 9:00 AM. Your attendance is requested.\nThank you,\n{school}'
       }
     ];
   }
@@ -538,7 +538,7 @@
         <div class="install-banner">
           <div class="min-w-0">
             <div class="text-sm font-bold">Mobile App Install Karein</div>
-            <div class="text-xs muted">Home screen par app ki tarah forever use karein — offline bhi chalegi.</div>
+            <div class="text-xs muted">Install on your home screen for quick access, even offline.</div>
           </div>
           <button id="btn-install-pwa" class="btn btn-primary btn-sm">Install</button>
         </div>
@@ -547,8 +547,8 @@
       ${needsBackup ? `
         <div class="card warn-outline row-between">
           <div class="min-w-0">
-            <div class="text-sm font-bold text-warning">Data Safe Karein (Forever Backup)</div>
-            <div class="text-xs muted">Abhi data sirf is phone mein hai. Agar app delete ho jaye to data lost na ho iske liye Cloud Sync on karein ya backup save karein.</div>
+            <div class="text-sm font-bold text-warning">Secure Your Data</div>
+            <div class="text-xs muted">Data is stored only on this device. Enable Cloud Sync or save a backup to prevent loss.</div>
           </div>
           <button id="btn-open-cloud-banner" class="btn btn-warn-soft btn-sm">${ico.cloud} Protect</button>
         </div>
@@ -586,7 +586,7 @@
       </div>
 
       <div class="grid-4">
-        <button id="qa-attendance" class="btn btn-primary">${ico.check} Take Hazri</button>
+        <button id="qa-attendance" class="btn btn-primary">${ico.check} Mark Attendance</button>
         <button id="qa-add-student" class="btn btn-outline">${ico.plus} Add Student</button>
         <button id="qa-collect-fee" class="btn btn-outline">${ico.receipt} Collect Fee</button>
         <button id="qa-wa-group" class="btn btn-wa-soft">${ico.wa} Group Msg</button>
@@ -624,15 +624,15 @@
         <div class="card row-between">
           <div>
             <h2 class="h3">No Absent Students Today</h2>
-            <p class="text-xs muted" style="margin:2px 0 0">Hazri lagate hi absent parents ke liye 1-tap WhatsApp & SMS ready ho jayega.</p>
+            <p class="text-xs muted" style="margin:2px 0 0">Absence alerts are ready to send once attendance is marked.</p>
           </div>
-          <button data-goto="attendance" class="btn btn-outline btn-sm">Open Hazri</button>
+          <button data-goto="attendance" class="btn btn-outline btn-sm">Open Attendance</button>
         </div>
       `}
 
       <div class="card stack-sm">
         <div class="row-between text-xs">
-          <span class="font-bold">Aaj ki Hazri Summary</span>
+          <span class="font-bold">Today's Attendance Summary</span>
           <span class="muted tabular">${present + absent + leave}/${totalStudents} marked</span>
         </div>
         <div class="progress">
@@ -709,7 +709,7 @@
     container.innerHTML = `
       <div class="row-between">
         <div>
-          <h2 class="h2">Students (Bachon ka Record)</h2>
+          <h2 class="h2">Student Records</h2>
           <div class="text-xs muted">${state.students.length} total students</div>
         </div>
         <button id="btn-add-student" class="btn btn-primary btn-sm">${ico.plus} Add Student</button>
@@ -785,7 +785,7 @@
     container.innerHTML = `
       <div class="row-between">
         <div>
-          <h2 class="h2">Attendance (Rozana Hazri)</h2>
+          <h2 class="h2">Daily Attendance</h2>
           <div class="text-xs muted">${formatDateNice(ui.attDate)}</div>
         </div>
         <button id="btn-mark-all-p" class="btn btn-wa-soft btn-sm">All Present</button>
@@ -933,7 +933,7 @@
         <div class="row-between">
           <div>
             <h2 class="h2">Fee Record (Month-Wise)</h2>
-            <div class="text-xs muted">Har bache ka Jan–Dec alag mahine ka record</div>
+            <div class="text-xs muted">Monthly record for every student</div>
           </div>
           <button id="btn-export-monthwise" class="btn btn-outline btn-sm">${ico.download} CSV</button>
         </div>
@@ -967,7 +967,7 @@
           </div>
           <div class="progress"><div style="width:${yPct}%; background:var(--success)"></div></div>
           <div class="row-wrap text-xs muted" style="justify-content:space-between">
-            <span>Tap kisi bhi mahine par fee save / edit karne ke liye</span>
+            <span>Tap a month to record or edit a fee</span>
             <span>${yPct}% collected</span>
           </div>
         </div>
@@ -1166,7 +1166,7 @@
     container.innerHTML = `
       <div>
         <h2 class="h2">WhatsApp & Groups</h2>
-        <div class="text-xs muted">Parents aur WhatsApp groups mein announcements bhejein</div>
+        <div class="text-xs muted">Send announcements to parents and WhatsApp groups</div>
       </div>
 
       <div class="seg-tabs">
@@ -1237,7 +1237,7 @@
               <button id="wa-group-copy-open" class="btn btn-wa flex-1">${ico.wa} Copy & Open ${grp?.inviteLink ? 'Group Link' : 'WhatsApp'}</button>
               <button id="wa-copy-only" class="btn btn-outline">${ico.copy} Copy</button>
             </div>
-            <div class="text-xs muted">WhatsApp groups security ki wajah se direct text pre-fill allow nahi karte — is button se message copy ho kar group khulta hai, sirf Paste + Send dabayein.</div>
+            <div class="text-xs muted">WhatsApp does not allow pre-filled group messages. This button copies the text and opens the group.</div>
           ` : ui.waTargetType === 'single' && recipients[0] ? `
             <div class="grid-3">
               <a id="wa-single-open" href="${waUrl(recipients[0].phone, preview)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
@@ -1506,7 +1506,7 @@
             <span>${ledger.paidMonths} Paid</span>
           </div>
           ${monthGridHtml}
-          <div class="text-xs muted">Kisi bhi mahine par tap karein fee jama karne, receipt bhejne, ya edit karne ke liye.</div>
+          <div class="text-xs muted">Tap a month to collect, send a receipt or edit.</div>
         </div>
 
         <div class="stack-sm">
@@ -1570,7 +1570,7 @@
   function reminderText(student) {
     const d = getDues(student);
     const cur = d.months.find(x => x.month === currentMonthStr())?.balance || 0;
-    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className})\nPichla baqaya: ${money(d.total - cur)}\nIs mahine ki fee baqi: ${money(cur)}\nKul baqaya: ${money(d.total)}\n${duesLines(d)}\nBaraye meharbani jald jama karwa dein.\n${state.settings.schoolName}`;
+    return `Dear ${student.parentName},\n${student.name} (${student.className})\nPrevious Arrears: ${money(d.total - cur)}\nCurrent Month Due: ${money(cur)}\nTotal Outstanding: ${money(d.total)}\n${duesLines(d)}\nKindly clear the dues at your earliest.\n${state.settings.schoolName}`;
   }
 
   function receiptNo(p) {
@@ -1589,7 +1589,7 @@
 
   function receiptText(student, last) {
     const i = receiptInfo(student, last);
-    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPichla baqaya: ${money(i.previous)}\nIs mahine ki fee: ${money(i.current)}\nKul wajib: ${money(i.total)}\nAap ne jama karwaye: ${money(i.paid)}\nBaqi raqam: ${money(i.remaining)}\n${i.paid > i.total ? `Advance jama: ${money(i.paid - i.total)}\n` : ''}Shukriya,\n${state.settings.schoolName}`;
+    return `Dear ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPrevious Arrears: ${money(i.previous)}\nCurrent Month Fee: ${money(i.current)}\nTotal Payable: ${money(i.total)}\nAmount Paid: ${money(i.paid)}\nBalance: ${money(i.remaining)}\n${i.paid > i.total ? `Advance: ${money(i.paid - i.total)}\n` : ''}Shukriya,\n${state.settings.schoolName}`;
   }
 
   function payFee(student, month, amount, info) {
@@ -1647,7 +1647,7 @@
         </div>
 
         <!-- Add Payment Form -->
-        <div class="text-xs font-bold">Kul baqaya (pichle samet): ${esc(money(getDues(s).total))}</div>
+        <div class="text-xs font-bold">Total outstanding: ${esc(money(getDues(s).total))}</div>
         <form id="fee-form" class="stack-sm">
           <label class="field"><span class="field-label">Receipt No *</span><input required class="input" name="receiptNo" /></label>
           <div class="h3" style="font-size:13px">Add Payment (${esc(formatMonthNice(month))})</div>
@@ -1710,11 +1710,11 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         const rno = String(fd.get('receiptNo')).trim();
-        if (!rno) return toast('Receipt No likhein');
-        if (state.fees.some(f => String(f.receiptNo) === rno)) return toast('Ye Receipt No pehle se mojood hai');
+        if (!rno) return toast('Enter a receipt number');
+        if (state.fees.some(f => String(f.receiptNo) === rno)) return toast('This receipt number already exists');
         const amt = Math.max(1, Number(fd.get('amount')) || 0);
         const wajib = getDues(s).total + (month > currentMonthStr() ? getFeeSummary(s, month).balance : 0);
-        if (amt > wajib && !confirm(`Kul wajib ${money(wajib)} hai, aap ${money(amt)} likh rahe hain. ${money(amt - wajib)} ADVANCE jayega. Theek hai?`)) return;
+        if (amt > wajib && !confirm(`Payable is ${money(wajib)}, but you entered ${money(amt)}. ${money(amt - wajib)} will be recorded as advance. Continue?`)) return;
         payFee(s, month, amt, {
           receiptNo: rno,
           date: fd.get('date') || todayStr(),
@@ -1791,13 +1791,13 @@
           <div class="row-between"><span class="muted">Class</span><strong>${esc(s.className)}</strong></div>
           <div class="row-between"><span class="muted">Parent</span><strong>${esc(s.parentName)}</strong></div>
           <div class="row-between"><span class="muted">Monthly Fee</span><strong>${esc(formatMoney(fs.total, state.settings.currency))}</strong></div>
-          <div class="row-between"><span class="muted">Pichla Baqaya</span><strong>${esc(money(info.previous))}</strong></div>
-          <div class="row-between"><span class="muted">Is Mahine Ki Fee</span><strong>${esc(money(info.current))}</strong></div>
-          <div class="row-between"><span class="muted">Kul Wajib</span><strong>${esc(money(info.total))}</strong></div>
-          <div class="row-between"><span class="muted">Jama Karwaye</span><strong class="text-success">${esc(money(info.paid))}</strong></div>
-          <div class="row-between"><span class="muted">Baqi Raqam</span><strong class="text-danger">${esc(money(info.remaining))}</strong></div>
+          <div class="row-between"><span class="muted">Previous Arrears</span><strong>${esc(money(info.previous))}</strong></div>
+          <div class="row-between"><span class="muted">Current Month Fee</span><strong>${esc(money(info.current))}</strong></div>
+          <div class="row-between"><span class="muted">Total Payable</span><strong>${esc(money(info.total))}</strong></div>
+          <div class="row-between"><span class="muted">Amount Paid</span><strong class="text-success">${esc(money(info.paid))}</strong></div>
+          <div class="row-between"><span class="muted">Balance</span><strong class="text-danger">${esc(money(info.remaining))}</strong></div>
           ${info.paid > info.total ? `<div class="row-between"><span class="muted">Advance</span><strong class="text-success">${esc(money(info.paid - info.total))}</strong></div>` : ''}
-          <div class="sep-top stack-sm" style="gap:4px"><div class="text-xs muted">Jama raqam in mahinon mein kati:</div>${info.parts.map(p => `<div class="row-between text-xs muted"><span>${esc(formatMonthNice(p.month))} · ${esc(p.method)}</span><span>${esc(money(p.amount))}</span></div>`).join('')}</div>
+          <div class="sep-top stack-sm" style="gap:4px"><div class="text-xs muted">Payment allocation:</div>${info.parts.map(p => `<div class="row-between text-xs muted"><span>${esc(formatMonthNice(p.month))} · ${esc(p.method)}</span><span>${esc(money(p.amount))}</span></div>`).join('')}</div>
         </div>
         <div class="grid-3 no-print">
           <a href="${waUrl(s.phone, waMsg)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
@@ -1978,7 +1978,7 @@
         <!-- 1. Firebase Cloud Sync -->
         <div class="stack-sm">
           <h4 class="h3">1. Firebase Cloud Sync (Free Forever)</h4>
-          <p class="text-xs muted" style="margin:0">Ek dafa apna free Firebase project banayein (console.firebase.google.com → Authentication Email/Password ON + Firestore Database create karein), phir Firebase Config JSON yahan paste karein:</p>
+          <p class="text-xs muted" style="margin:0">Create a Firebase project (enable Email/Password and Firestore), then paste the Config JSON:</p>
           ${st.uid ? `
             <div class="grid-3">
               <button id="fb-push" class="btn btn-primary btn-sm">Push Now</button>
@@ -2017,7 +2017,7 @@
         <!-- 3. Optional Auto-Send Backend -->
         <div class="stack-sm sep-top">
           <h4 class="h3">3. Auto WhatsApp / SMS Server (Optional)</h4>
-          <p class="text-xs muted" style="margin:0">Background auto-send ke liye included <code>./backend</code> server deploy karke uska URL aur API Key yahan dalein.</p>
+          <p class="text-xs muted" style="margin:0">For automatic sending, deploy the <code>./backend</code> server and enter its URL and API key.</p>
           <input id="be-url" class="input" placeholder="https://your-school-api.onrender.com" value="${esc(meta.backendUrl || '')}" />
           <input id="be-key" class="input" type="password" placeholder="API Secret Key" value="${esc(meta.backendApiKey || '')}" />
           <div class="grid-2">
@@ -2134,7 +2134,7 @@
       root.querySelector('#bk-wa-self').onclick = () => {
         const m = currentMonthStr();
         const col = state.fees.filter(f => f.month === m).reduce((a, b) => a + (Number(b.amount) || 0), 0);
-        const msg = `*${state.settings.schoolName} — Backup Summary*\nDate: ${formatDateNice(todayStr())}\nTotal Students: ${state.students.length}\nFees Collected (${formatMonthNice(m)}): ${formatMoney(col, state.settings.currency)}\n\nTip: Settings se JSON backup file bhi Google Drive mein save rakhein.`;
+        const msg = `*${state.settings.schoolName} — Backup Summary*\nDate: ${formatDateNice(todayStr())}\nTotal Students: ${state.students.length}\nFees Collected (${formatMonthNice(m)}): ${formatMoney(col, state.settings.currency)}\n\nTip: Also save a JSON backup from Settings to Google Drive.`;
         window.open(waUrl(state.settings.schoolPhone || '', msg), '_blank', 'noopener,noreferrer');
       };
       root.querySelector('#be-save').onclick = async () => {
@@ -2158,7 +2158,7 @@
     openModal(`
       <div class="modal-body">
         <h3 class="h3">Cloud Data Found</h3>
-        <p class="text-xs muted" style="margin:0">Cloud mein <strong>${remote.students.length}</strong> students aur is phone par <strong>${state.students.length}</strong> students hain. Konsa data rakhna hai?</p>
+        <p class="text-xs muted" style="margin:0">Cloud: <strong>${remote.students.length}</strong> students. This device: <strong>${state.students.length}</strong> students. Which data should be kept?</p>
         <div class="grid-2">
           <button id="cf-cloud" class="btn btn-primary btn-sm">Use Cloud Data</button>
           <button id="cf-local" class="btn btn-outline btn-sm">Keep This Phone Data</button>
@@ -2205,7 +2205,7 @@
 
         <div class="sep-top stack-sm">
           <button id="st-open-cloud" class="btn btn-wa-soft">${ico.cloud} Cloud Sync, Backup & Auto-SMS</button>
-          <div class="text-xs muted">App ko mobile par install karne ke liye: Android Chrome menu (⋮) → <strong>Add to Home screen / Install app</strong>. iPhone Safari → Share → <strong>Add to Home Screen</strong>.</div>
+          <div class="text-xs muted">To install the app: Android Chrome menu (⋮) → <strong>Add to Home screen / Install app</strong>. iPhone Safari → Share → <strong>Add to Home Screen</strong>.</div>
         </div>
 
         <div class="sep-top stack-sm">
@@ -2270,6 +2270,8 @@
     // Load durable state from IndexedDB
     const [saved, savedMeta] = await Promise.all([store.loadLocalState(), store.loadMeta()]);
     if (saved) state = normalizeState(saved);
+    const fresh = normalizeState({}).templates || [];
+    state.templates = (state.templates || []).map(t => (/Baraye|Itela|wasool|Tashreef/.test(t.body) && fresh.find(f => f.id === t.id)) || t);
     if (state.settings.schoolName === 'Al-Noor Public School') state.settings.schoolName = 'Al-Suffah International Public School';
     if (savedMeta) meta = { ...meta, ...savedMeta };
     applyTheme();
@@ -2353,7 +2355,7 @@
     const cell = (v, right) => `<td style="border:1px solid #888;padding:3px 4px;${right ? 'text-align:right;white-space:nowrap' : ''}">${v}</td>`;
     const num = n => n ? esc(Number(n).toLocaleString('en-US')) : '';
     const rows = list.map(x => `<tr>${cell(esc(x.date.slice(8) + '/' + x.date.slice(5, 7)))}${cell(esc(x.detail) + (canDelete && x.id ? ` <button type="button" class="btn btn-outline btn-sm" data-h-del="${esc(x.id)}">✕</button>` : ''))}${cell(num(x.income), true)}${cell(num(x.expense), true)}</tr>`).join('');
-    return `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${['Date', 'Tafseel', 'Income', 'Kharcha'].map(h => cell(`<b>${h}</b>`)).join('')}</tr>${rows}<tr>${cell('')}${cell('<b>Total</b>')}${cell(`<b>${num(d.fee + d.other) || 0}</b>`, true)}${cell(`<b>${num(d.expense) || 0}</b>`, true)}</tr></table>`;
+    return `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${['Date', 'Description', 'Income', 'Expense'].map(h => cell(`<b>${h}</b>`)).join('')}</tr>${rows}<tr>${cell('')}${cell('<b>Total</b>')}${cell(`<b>${num(d.fee + d.other) || 0}</b>`, true)}${cell(`<b>${num(d.expense) || 0}</b>`, true)}</tr></table>`;
   }
 
   function registerRows(month) {
@@ -2392,14 +2394,14 @@
     box.id = 'hisab-print';
     box.innerHTML = `<style>#hisab-print{display:none}@media print{@page{size:A4 landscape}body>*:not(#hisab-print){display:none!important}body{background:#fff!important}#hisab-print{display:block;color:#000;background:#fff;padding:8px;font-family:sans-serif}}</style>
       <h2 style="text-align:center;margin:0">${esc(state.settings.schoolName)}</h2>
-      <p style="text-align:center">Income aur Kharcha Report: ${esc(formatMonthNice(month))}</p>
+      <p style="text-align:center">Income and Expenditure Report: ${esc(formatMonthNice(month))}</p>
       <h3>Fee Register</h3>
       ${feeTable(month)}
-      <h3>Income aur Kharcha</h3>
+      <h3>Income and Expenditure</h3>
       ${hisabTable(d, false)}
       <h3>Summary</h3>
       <table style="width:100%;font-size:12px">${lines.map(([a, b]) => `<tr><td>${esc(a)}</td><td style="text-align:right"><b>${esc(money(b))}</b></td></tr>`).join('')}</table>
-      <p style="margin-top:40px">Dastakhat: ____________________</p>`;
+      <p style="margin-top:40px">Signature: ____________________</p>`;
     document.body.appendChild(box);
     window.print();
   }
@@ -2409,35 +2411,35 @@
     const reg = registerRows(month);
     const t = k => reg.reduce((n, r) => n + r[k], 0);
     const lines = [
-      ['Kul Dues', t('dues')], ['Current Fee', t('current')], ['Total', t('total')], ['Paid', t('paid')], ['Remaining', t('remaining')],
-      ['Pichla cash balance', d.opening], ['Is mahine fee aayi (tamam mahinon ki)', d.fee], ['Dusri income', d.other], ['Kharcha', d.expense], ['Mahine ke aakhir ka balance', d.closing]
+      ['Total Arrears', t('dues')], ['Current Fee', t('current')], ['Total', t('total')], ['Paid', t('paid')], ['Remaining', t('remaining')],
+      ['Opening Balance', d.opening], ['Fees Received This Month', d.fee], ['Other income', d.other], ['Expense', d.expense], ['Closing Balance', d.closing]
     ];
     const row = (a, b, extra = '') => `<div class="row-between text-xs" style="gap:8px"><span>${a}</span><span style="white-space:nowrap">${b} ${extra}</span></div>`;
     openModal(`
-      <div class="row-between" style="padding:16px 16px 0"><h3>Hisaab</h3><button id="h-close" class="icon-btn">✕</button></div>
+      <div class="row-between" style="padding:16px 16px 0"><h3>Accounts</h3><button id="h-close" class="icon-btn">✕</button></div>
       <div class="modal-body stack-sm">
         <input id="h-month" type="month" class="input" value="${esc(month)}" />
         <strong>${esc(formatMonthNice(month))} Fee Register</strong>
-        <div class="text-xs muted">Table ko side par scroll karein. Fee lene ke liye student ki line dabayein.</div>
+        <div class="text-xs muted">Scroll sideways. Tap a student to collect fees.</div>
         ${feeTable(month)}
-        <strong>➕ Kharcha (Expenditure) / Income add karein</strong>
+        <strong>Add Expense / Income</strong>
         <form id="h-form" class="stack-sm">
-          <select name="type" class="input"><option value="expense">Kharcha</option><option value="income">Dusri Income</option></select>
+          <select name="type" class="input"><option value="expense">Expense</option><option value="income">Other Income</option></select>
           <input name="date" type="date" class="input" value="${esc(todayStr())}" required />
-          <input name="detail" class="input" placeholder="Tafseel (salary, bijli, kiraya...)" required />
-          <input name="amount" type="number" min="1" class="input" placeholder="Raqam" required />
+          <input name="detail" class="input" placeholder="Description (salary, utilities, rent)" required />
+          <input name="amount" type="number" min="1" class="input" placeholder="Amount" required />
           <button type="submit" class="btn btn-primary">Save</button>
         </form>
-        <strong>Income aur Kharcha (date wise)</strong>
+        <strong>Income and Expenditure (date wise)</strong>
         ${hisabTable(d, true)}
         <strong>Month End Summary</strong>
         ${lines.map(([a, b]) => row(esc(a), `<strong>${esc(money(b))}</strong>`)).join('')}
-        <button id="h-print" class="btn btn-primary">🖨️ Report Print karein</button>
-        <button id="h-copy" class="btn btn-outline">Report Copy karein</button>
+        <button id="h-print" class="btn btn-primary">🖨️ Print Report</button>
+        <button id="h-copy" class="btn btn-outline">Copy Report</button>
       </div>`, root => {
       root.querySelector('#h-close').onclick = closeModal;
       root.querySelector('#h-month').onchange = e => openHisab(e.target.value || currentMonthStr());
-      root.querySelector('#h-copy').onclick = () => navigator.clipboard.writeText(`${state.settings.schoolName}\nHisaab: ${formatMonthNice(month)}\n` + lines.map(([a, b]) => `${a}: ${money(b)}`).join('\n')).then(() => toast('Report copy ho gayi'));
+      root.querySelector('#h-copy').onclick = () => navigator.clipboard.writeText(`${state.settings.schoolName}\nAccounts: ${formatMonthNice(month)}\n` + lines.map(([a, b]) => `${a}: ${money(b)}`).join('\n')).then(() => toast('Report copied'));
       root.querySelectorAll('[data-reg]').forEach(r => r.onclick = () => openFeeModal(r.dataset.reg, month));
       root.querySelector('#h-print').onclick = () => printHisab(month, d, lines);
       root.querySelector('#h-form').onsubmit = async e => {
@@ -2449,7 +2451,7 @@
         openHisab(entry.date.slice(0, 7));
       };
       root.querySelectorAll('[data-h-del]').forEach(b => b.onclick = async () => {
-        if (!confirm('Ye entry delete karein?')) return;
+        if (!confirm('Delete this entry?')) return;
         state.cash = state.cash.filter(c => c.id !== b.dataset.hDel);
         await saveState();
         openHisab(month);
@@ -2461,7 +2463,7 @@
     const last = document.querySelector('.nav-btn[data-tab="whatsapp"]');
     const btn = document.createElement('button');
     btn.className = 'nav-btn';
-    btn.innerHTML = '<span style="font-size:18px;line-height:20px">📒</span><span>Hisaab</span>';
+    btn.innerHTML = '<span style="font-size:18px;line-height:20px">📒</span><span>Accounts</span>';
     btn.onclick = () => openHisab();
     last.parentElement.style.gridTemplateColumns = 'repeat(6, 1fr)';
     last.before(btn);

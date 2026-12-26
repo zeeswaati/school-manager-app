@@ -19,18 +19,18 @@
   const close = () => { if (box) box.remove(); box = null; };
 
   function userFields(u = {}) {
-    const f = [input('Naam', 'text', u.name), input('Mobile number (03xxxxxxxxx)', 'tel', u.phone), input('Username', 'text', u.username), input(u.username ? 'Naya password (khali = purana)' : 'Password (6+)', 'password')];
+    const f = [input('Full Name', 'text', u.name), input('Mobile number (03xxxxxxxxx)', 'tel', u.phone), input('Username', 'text', u.username), input(u.username ? 'New password (blank = keep)' : 'Password (6+)', 'password')];
     f[2].disabled = !!u.username;
     return f;
   }
   async function saveUser(f, role, old) {
     const [name, phone, username, pass] = f.map(i => i.value.trim());
     const d = load();
-    if (!name || !username) return alert('Naam aur username likhein');
-    if (!/^(\+92|0)3\d{9}$/.test(phone.replace(/[\s-]/g, ''))) return alert('Sahi mobile number likhein');
-    if ((!old || pass) && pass.length < 6) return alert('Password kam az kam 6 characters');
+    if (!name || !username) return alert('Enter name and username');
+    if (!/^(\+92|0)3\d{9}$/.test(phone.replace(/[\s-]/g, ''))) return alert('Enter a valid mobile number');
+    if ((!old || pass) && pass.length < 6) return alert('Password needs at least 6 characters');
     const id = username.toLowerCase();
-    if (!old && d.users.some(u => u.username === id)) return alert('Username pehle se mojood hai');
+    if (!old && d.users.some(u => u.username === id)) return alert('Username already exists');
     const user = { name, phone, role, username: id, pass: pass ? await hash(pass) : old.pass };
     d.users = d.users.filter(u => u.username !== id).concat(user);
     await save(d);
@@ -47,11 +47,11 @@
 
   function setup() {
     const f = userFields();
-    screen('Admin account banayein', button('Account pehle se hai? Cloud se connect karein', connect, 'btn btn-outline'), ...f, button('Save', async () => {
+    screen('Create Admin Account', button('Existing account? Connect to Cloud', connect, 'btn btn-outline'), ...f, button('Save', async () => {
       if (!await saveUser(f, 'admin')) return;
       const code = String(crypto.getRandomValues(new Uint32Array(1))[0]).slice(0, 8);
       const d = load(); d.recovery = await hash(code); await save(d);
-      alert('Recovery code likh kar mehfooz rakhein: ' + code);
+      alert('Save this recovery code: ' + code);
       login();
     }));
   }
@@ -60,34 +60,34 @@
     const u = input('Username'), p = input('Password', 'password');
     screen('Al-Suffah International Public School', u, p, button('Login', async () => {
       const user = load().users.find(x => x.username === u.value.trim().toLowerCase());
-      if (!user || user.pass !== await hash(p.value.trim())) return alert('Username ya password ghalat hai');
+      if (!user || user.pass !== await hash(p.value.trim())) return alert('Incorrect username or password');
       sessionStorage.setItem(SES, user.username);
       location.reload();
-    }), button('Admin password bhool gaye?', async () => {
-      const d = load(), code = prompt('Recovery code'), pass = code && prompt('Naya password (6+)');
-      if (!pass || pass.length < 6 || await hash(code.trim()) !== d.recovery) return alert('Reset nahi hua');
+    }), button('Forgot admin password?', async () => {
+      const d = load(), code = prompt('Recovery code'), pass = code && prompt('New password (6+)');
+      if (!pass || pass.length < 6 || await hash(code.trim()) !== d.recovery) return alert('Reset failed');
       const a = d.users.find(x => x.role === 'admin');
       a.pass = await hash(pass.trim()); await save(d);
-      alert('Password badal gaya. Username: ' + a.username);
-    }, 'btn btn-outline'), button('Cloud se connect karein', connect, 'btn btn-outline'));
+      alert('Password changed. Username: ' + a.username);
+    }, 'btn btn-outline'), button('Connect to Cloud', connect, 'btn btn-outline'));
   }
 
   function account() {
     const user = me(), kids = [el('p', { textContent: `${user.name} (${user.role}) — ${user.phone}` })];
     if (user.role === 'admin') {
-      kids.push(button('Mera naam / number / password badlein', () => edit(user)), button('+ Coordinator add karein', () => edit()));
+      kids.push(button('Edit My Profile', () => edit(user)), button('+ Add Coordinator', () => edit()));
       load().users.filter(x => x.role === 'coordinator').forEach(c => kids.push(
         el('strong', { textContent: `${c.name} — ${c.phone} (${c.username})` }),
         button('Edit', () => edit(c), 'btn btn-outline'),
-        button('Remove', async () => { if (!confirm('Remove karein?')) return; const d = load(); d.users = d.users.filter(x => x.username !== c.username); await save(d); account(); }, 'btn btn-outline')));
+        button('Remove', async () => { if (!confirm('Remove this user?')) return; const d = load(); d.users = d.users.filter(x => x.username !== c.username); await save(d); account(); }, 'btn btn-outline')));
     }
-    kids.push(button('Logout', () => { sessionStorage.removeItem(SES); location.reload(); }, 'btn btn-outline'), button('Wapas', close, 'btn btn-outline'));
+    kids.push(button('Logout', () => { sessionStorage.removeItem(SES); location.reload(); }, 'btn btn-outline'), button('Back', close, 'btn btn-outline'));
     screen('Account', ...kids);
   }
 
   function edit(old) {
     const role = old ? old.role : 'coordinator', f = userFields(old);
-    screen(role === 'admin' ? 'Admin' : 'Coordinator', ...f, button('Save', async () => { if (await saveUser(f, role, old)) account(); }), button('Wapas', account, 'btn btn-outline'));
+    screen(role === 'admin' ? 'Admin' : 'Coordinator', ...f, button('Save', async () => { if (await saveUser(f, role, old)) account(); }), button('Back', account, 'btn btn-outline'));
   }
 
   SM.ready.then(() => {
