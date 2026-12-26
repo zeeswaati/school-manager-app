@@ -2356,27 +2356,44 @@
     return `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${['Date', 'Tafseel', 'Income', 'Kharcha'].map(h => cell(`<b>${h}</b>`)).join('')}</tr>${rows}<tr>${cell('')}${cell('<b>Total</b>')}${cell(`<b>${num(d.fee + d.other) || 0}</b>`, true)}${cell(`<b>${num(d.expense) || 0}</b>`, true)}</tr></table>`;
   }
 
+  function registerRows(month) {
+    const sum = list => list.reduce((t, f) => t + (Number(f.amount) || 0), 0);
+    return state.students.filter(s => !s.admissionMonth || s.admissionMonth <= month).map(s => {
+      const pays = state.fees.filter(f => f.studentId === s.id);
+      const first = pays.map(f => f.month).sort()[0];
+      const jan = `${month.slice(0, 4)}-01`;
+      let [y, m] = (s.admissionMonth || (first && first < jan ? first : jan)).split('-').map(Number);
+      let expected = 0;
+      for (let key = `${y}-${String(m).padStart(2, '0')}`; key < month; key = `${y}-${String(m).padStart(2, '0')}`) {
+        expected += getMonthExpectedFee(s, key);
+        if (++m > 12) { m = 1; y++; }
+      }
+      const dues = expected - sum(pays.filter(f => (f.date || '') < `${month}-01`));
+      const current = getMonthExpectedFee(s, month);
+      const now = pays.filter(f => (f.date || '').startsWith(month));
+      const uniq = list => [...new Set(list.filter(Boolean))].join(', ');
+      return { id: s.id, name: s.name, cls: s.className, dues, current, total: dues + current, paid: sum(now),
+        date: uniq(now.map(f => `${f.date.slice(8)}/${f.date.slice(5, 7)}`)), receipt: uniq(now.map(f => f.receiptNo)), remaining: dues + current - sum(now) };
+    });
+  }
+
   function feeTable(month) {
-    const cell = (v, i) => `<td style="border:1px solid #888;padding:3px 4px;${i ? 'text-align:right' : ''}">${v}</td>`;
-    const tr = (cols, bold) => `<tr>${cols.map((v, i) => cell(bold ? `<b>${v}</b>` : v, i)).join('')}</tr>`;
-    const total = [0, 0, 0];
-    const body = state.students.map(s => {
-      const cur = getFeeSummary(s, month).balance;
-      const old = getDues(s).months.filter(x => x.month < month).reduce((t, x) => t + x.balance, 0);
-      [cur, old, cur + old].forEach((n, i) => { total[i] += n; });
-      return tr([esc(s.name), ...[cur, old, cur + old].map(n => n.toLocaleString('en-US'))]);
-    }).join('');
-    return `<table style="width:100%;border-collapse:collapse;font-size:12px">${tr(['Student', 'Is mahine baqi', 'Purane dues', 'Kul baqi'], true)}${body}${tr(['Total', ...total.map(n => n.toLocaleString('en-US'))], true)}</table>`;
+    const rows = registerRows(month);
+    const n = v => Number(v).toLocaleString('en-US');
+    const cell = v => `<td style="border:1px solid #888;padding:3px 5px;white-space:nowrap">${v}</td>`;
+    const tr = (cols, id) => `<tr${id ? ` data-reg="${esc(id)}"` : ''}>${cols.map(cell).join('')}</tr>`;
+    const t = k => n(rows.reduce((x, r) => x + r[k], 0));
+    return `<div style="overflow-x:auto;flex-shrink:0"><table style="border-collapse:collapse;font-size:12px;width:100%">${tr(['Name', 'Class', 'Dues', 'Current Fee', 'Total', 'Paid', 'Paid Date', 'Receipt Num', 'Remaining'].map(h => `<b>${h}</b>`))}${rows.map(r => tr([esc(r.name), esc(r.cls), n(r.dues), n(r.current), n(r.total), n(r.paid), r.date, esc(r.receipt), n(r.remaining)], r.id)).join('')}${tr(['<b>Total</b>', '', t('dues'), t('current'), t('total'), t('paid'), '', '', t('remaining')])}</table></div>`;
   }
 
   function printHisab(month, d, lines) {
     document.getElementById('hisab-print')?.remove();
     const box = document.createElement('div');
     box.id = 'hisab-print';
-    box.innerHTML = `<style>#hisab-print{display:none}@media print{body>*:not(#hisab-print){display:none!important}body{background:#fff!important}#hisab-print{display:block;color:#000;background:#fff;padding:8px;font-family:sans-serif}}</style>
+    box.innerHTML = `<style>#hisab-print{display:none}@media print{@page{size:A4 landscape}body>*:not(#hisab-print){display:none!important}body{background:#fff!important}#hisab-print{display:block;color:#000;background:#fff;padding:8px;font-family:sans-serif}}</style>
       <h2 style="text-align:center;margin:0">${esc(state.settings.schoolName)}</h2>
       <p style="text-align:center">Income aur Kharcha Report: ${esc(formatMonthNice(month))}</p>
-      <h3>Fee aur Dues</h3>
+      <h3>Fee Register</h3>
       ${feeTable(month)}
       <h3>Income aur Kharcha</h3>
       ${hisabTable(d, false)}
@@ -2389,8 +2406,10 @@
 
   function openHisab(month = currentMonthStr()) {
     const d = hisabData(month);
+    const reg = registerRows(month);
+    const t = k => reg.reduce((n, r) => n + r[k], 0);
     const lines = [
-      [`${formatMonthNice(month)} ki fee banti thi`, d.expected], ['Is mahine ki fee wasool', d.forMonth], ['Is mahine ki fee pending', d.pending], ['Pichle mahinon ka baqaya', d.old], ['Kul pending', d.old + d.pending],
+      ['Kul Dues', t('dues')], ['Current Fee', t('current')], ['Total', t('total')], ['Paid', t('paid')], ['Remaining', t('remaining')],
       ['Pichla cash balance', d.opening], ['Is mahine fee aayi (tamam mahinon ki)', d.fee], ['Dusri income', d.other], ['Kharcha', d.expense], ['Mahine ke aakhir ka balance', d.closing]
     ];
     const row = (a, b, extra = '') => `<div class="row-between text-xs" style="gap:8px"><span>${a}</span><span style="white-space:nowrap">${b} ${extra}</span></div>`;
@@ -2398,7 +2417,8 @@
       <div class="row-between" style="padding:16px 16px 0"><h3>Hisaab</h3><button id="h-close" class="icon-btn">✕</button></div>
       <div class="modal-body stack-sm">
         <input id="h-month" type="month" class="input" value="${esc(month)}" />
-        <strong>${esc(formatMonthNice(month))} Fee aur Purane Dues</strong>
+        <strong>${esc(formatMonthNice(month))} Fee Register</strong>
+        <div class="text-xs muted">Table ko side par scroll karein. Fee lene ke liye student ki line dabayein.</div>
         ${feeTable(month)}
         <strong>➕ Kharcha (Expenditure) / Income add karein</strong>
         <form id="h-form" class="stack-sm">
@@ -2418,6 +2438,7 @@
       root.querySelector('#h-close').onclick = closeModal;
       root.querySelector('#h-month').onchange = e => openHisab(e.target.value || currentMonthStr());
       root.querySelector('#h-copy').onclick = () => navigator.clipboard.writeText(`${state.settings.schoolName}\nHisaab: ${formatMonthNice(month)}\n` + lines.map(([a, b]) => `${a}: ${money(b)}`).join('\n')).then(() => toast('Report copy ho gayi'));
+      root.querySelectorAll('[data-reg]').forEach(r => r.onclick = () => openFeeModal(r.dataset.reg, month));
       root.querySelector('#h-print').onclick = () => printHisab(month, d, lines);
       root.querySelector('#h-form').onsubmit = async e => {
         e.preventDefault();
