@@ -1546,7 +1546,8 @@
   function getDues(student) {
     const now = currentMonthStr();
     const paidMonths = state.fees.filter(f => f.studentId === student.id).map(f => f.month).sort();
-    const start = student.admissionMonth || paidMonths[0] || now;
+    const jan = `${now.slice(0, 4)}-01`;
+    const start = student.admissionMonth || (paidMonths[0] && paidMonths[0] < jan ? paidMonths[0] : jan);
     let [y, m] = now.split('-').map(Number);
     const months = [];
     for (let i = 0; i < 12; i++) {
@@ -1588,7 +1589,7 @@
 
   function receiptText(student, last) {
     const i = receiptInfo(student, last);
-    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPichla baqaya: ${money(i.previous)}\nIs mahine ki fee: ${money(i.current)}\nKul wajib: ${money(i.total)}\nAap ne jama karwaye: ${money(i.paid)}\nBaqi raqam: ${money(i.remaining)}\nShukriya,\n${state.settings.schoolName}`;
+    return `Assalam-o-Alaikum ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPichla baqaya: ${money(i.previous)}\nIs mahine ki fee: ${money(i.current)}\nKul wajib: ${money(i.total)}\nAap ne jama karwaye: ${money(i.paid)}\nBaqi raqam: ${money(i.remaining)}\n${i.paid > i.total ? `Advance jama: ${money(i.paid - i.total)}\n` : ''}Shukriya,\n${state.settings.schoolName}`;
   }
 
   function payFee(student, month, amount, info) {
@@ -1605,6 +1606,13 @@
     for (const x of due) {
       const take = Math.min(left, x.balance);
       if (take > 0) { parts.push({ month: x.month, amount: take }); left -= take; }
+    }
+    let [y, m] = (month > now ? month : now).split('-').map(Number);
+    for (let i = 0; i < 24 && left > 0; i++) {
+      if (++m > 12) { m = 1; y++; }
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      const take = Math.min(left, getFeeSummary(student, key).balance);
+      if (take > 0) { parts.push({ month: key, amount: take }); left -= take; }
     }
     if (left > 0) {
       const own = parts.find(p => p.month === month);
@@ -1704,7 +1712,10 @@
         const rno = String(fd.get('receiptNo')).trim();
         if (!rno) return toast('Receipt No likhein');
         if (state.fees.some(f => String(f.receiptNo) === rno)) return toast('Ye Receipt No pehle se mojood hai');
-        payFee(s, month, Math.max(1, Number(fd.get('amount')) || 0), {
+        const amt = Math.max(1, Number(fd.get('amount')) || 0);
+        const wajib = getDues(s).total + (month > currentMonthStr() ? getFeeSummary(s, month).balance : 0);
+        if (amt > wajib && !confirm(`Kul wajib ${money(wajib)} hai, aap ${money(amt)} likh rahe hain. ${money(amt - wajib)} ADVANCE jayega. Theek hai?`)) return;
+        payFee(s, month, amt, {
           receiptNo: rno,
           date: fd.get('date') || todayStr(),
           method: fd.get('method'),
@@ -1785,6 +1796,7 @@
           <div class="row-between"><span class="muted">Kul Wajib</span><strong>${esc(money(info.total))}</strong></div>
           <div class="row-between"><span class="muted">Jama Karwaye</span><strong class="text-success">${esc(money(info.paid))}</strong></div>
           <div class="row-between"><span class="muted">Baqi Raqam</span><strong class="text-danger">${esc(money(info.remaining))}</strong></div>
+          ${info.paid > info.total ? `<div class="row-between"><span class="muted">Advance</span><strong class="text-success">${esc(money(info.paid - info.total))}</strong></div>` : ''}
           <div class="sep-top stack-sm" style="gap:4px"><div class="text-xs muted">Jama raqam in mahinon mein kati:</div>${info.parts.map(p => `<div class="row-between text-xs muted"><span>${esc(formatMonthNice(p.month))} · ${esc(p.method)}</span><span>${esc(money(p.amount))}</span></div>`).join('')}</div>
         </div>
         <div class="grid-3 no-print">
@@ -2306,5 +2318,90 @@
     }
   }
 
+  /* ---------- Hisaab: income / expenditure ---------- */
+  function hisabData(month) {
+    const sum = (list, key = 'amount') => list.reduce((t, x) => t + (Number(x[key]) || 0), 0);
+    const cash = state.cash || [];
+    const rows = new Map();
+    state.fees.filter(f => (f.date || '').startsWith(month)).forEach(f => {
+      const k = `${f.date}|${f.receiptNo || f.id}|${f.studentId}`;
+      const r = rows.get(k) || { date: f.date, receiptNo: String(f.receiptNo || '-'), name: state.students.find(s => s.id === f.studentId)?.name || '(deleted)', amount: 0 };
+      r.amount += Number(f.amount) || 0;
+      rows.set(k, r);
+    });
+    const receipts = [...rows.values()].sort((a, b) => a.date.localeCompare(b.date) || a.receiptNo.localeCompare(b.receiptNo, undefined, { numeric: true }));
+    const inMonth = cash.filter(c => c.date.startsWith(month)).sort((a, b) => a.date.localeCompare(b.date));
+    const before = d => (d || '') < `${month}-01`;
+    const opening = sum(state.fees.filter(f => before(f.date))) + sum(cash.filter(c => before(c.date) && c.type === 'income')) - sum(cash.filter(c => before(c.date) && c.type === 'expense'));
+    const fee = sum(receipts);
+    const other = sum(inMonth.filter(c => c.type === 'income'));
+    const expense = sum(inMonth.filter(c => c.type === 'expense'));
+    let expected = 0, forMonth = 0, pending = 0, old = 0;
+    state.students.forEach(s => {
+      const f = getFeeSummary(s, month);
+      expected += f.total; forMonth += f.paid; pending += f.balance;
+      old += sum(getDues(s).months.filter(x => x.month < month), 'balance');
+    });
+    return { receipts, inMonth, opening, fee, other, expense, closing: opening + fee + other - expense, expected, forMonth, pending, old };
+  }
+
+  function openHisab(month = currentMonthStr()) {
+    const d = hisabData(month);
+    const lines = [
+      [`${formatMonthNice(month)} ki fee banti thi`, d.expected], ['Is mahine ki fee wasool', d.forMonth], ['Is mahine ki fee pending', d.pending], ['Pichle mahinon ka baqaya', d.old], ['Kul pending', d.old + d.pending],
+      ['Pichla cash balance', d.opening], ['Is mahine fee aayi (tamam mahinon ki)', d.fee], ['Dusri income', d.other], ['Kharcha', d.expense], ['Mahine ke aakhir ka balance', d.closing]
+    ];
+    const row = (a, b, extra = '') => `<div class="row-between text-xs" style="gap:8px"><span>${a}</span><span style="white-space:nowrap">${b} ${extra}</span></div>`;
+    openModal(`
+      <div class="row-between" style="padding:16px 16px 0"><h3>Hisaab</h3><button id="h-close" class="icon-btn">✕</button></div>
+      <div class="modal-body stack-sm">
+        <input id="h-month" type="month" class="input" value="${esc(month)}" />
+        <strong>Final Report</strong>
+        ${lines.map(([a, b]) => row(esc(a), `<strong>${esc(money(b))}</strong>`)).join('')}
+        <button id="h-copy" class="btn btn-outline">Report Copy karein</button>
+        <strong>Income / Kharcha add karein</strong>
+        <form id="h-form" class="stack-sm">
+          <select name="type" class="input"><option value="expense">Kharcha</option><option value="income">Dusri Income</option></select>
+          <input name="date" type="date" class="input" value="${esc(todayStr())}" required />
+          <input name="detail" class="input" placeholder="Tafseel (salary, bijli, kiraya...)" required />
+          <input name="amount" type="number" min="1" class="input" placeholder="Raqam" required />
+          <button type="submit" class="btn btn-primary">Save</button>
+        </form>
+        <strong>Fee Receipts (date wise)</strong>
+        ${d.receipts.map(r => row(esc(`${r.date} · #${r.receiptNo} · ${r.name}`), esc(money(r.amount)))).join('') || '<div class="text-xs muted">Koi receipt nahi</div>'}
+        <strong>Kharcha / Dusri Income</strong>
+        ${d.inMonth.map(c => row(esc(`${c.date} · ${c.detail}`), esc((c.type === 'expense' ? '- ' : '+ ') + money(c.amount)), `<button type="button" class="btn btn-outline btn-sm" data-h-del="${esc(c.id)}">✕</button>`)).join('') || '<div class="text-xs muted">Koi entry nahi</div>'}
+      </div>`, root => {
+      root.querySelector('#h-close').onclick = closeModal;
+      root.querySelector('#h-month').onchange = e => openHisab(e.target.value || currentMonthStr());
+      root.querySelector('#h-copy').onclick = () => navigator.clipboard.writeText(`${state.settings.schoolName}\nHisaab: ${formatMonthNice(month)}\n` + lines.map(([a, b]) => `${a}: ${money(b)}`).join('\n')).then(() => toast('Report copy ho gayi'));
+      root.querySelector('#h-form').onsubmit = async e => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const entry = { id: uid('c'), type: fd.get('type'), date: fd.get('date'), detail: String(fd.get('detail')).trim(), amount: Number(fd.get('amount')) };
+        state.cash = [...(state.cash || []), entry];
+        await saveState();
+        openHisab(entry.date.slice(0, 7));
+      };
+      root.querySelectorAll('[data-h-del]').forEach(b => b.onclick = async () => {
+        if (!confirm('Ye entry delete karein?')) return;
+        state.cash = state.cash.filter(c => c.id !== b.dataset.hDel);
+        await saveState();
+        openHisab(month);
+      });
+    });
+  }
+
+  function addHisabTab() {
+    const last = document.querySelector('.nav-btn[data-tab="whatsapp"]');
+    const btn = document.createElement('button');
+    btn.className = 'nav-btn';
+    btn.innerHTML = '<span style="font-size:18px;line-height:20px">📒</span><span>Hisaab</span>';
+    btn.onclick = () => openHisab();
+    last.parentElement.style.gridTemplateColumns = 'repeat(6, 1fr)';
+    last.after(btn);
+  }
+
+  addHisabTab();
   boot().then(smResolve);
 })();

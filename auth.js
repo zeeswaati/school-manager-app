@@ -13,7 +13,7 @@
   function screen(title, ...kids) {
     if (box) box.remove();
     box = el('div', { style: 'position:fixed;inset:0;z-index:9999;overflow:auto;background:#f1f5f9;padding:24px 16px' },
-      el('div', { style: 'max-width:380px;margin:auto;display:flex;flex-direction:column;gap:10px;color:#0f172a' }, el('h2', { textContent: title }), ...kids));
+      el('div', { style: 'max-width:380px;margin:auto;display:flex;flex-direction:column;gap:10px;color:#0f172a' }, el('img', { src: './icons/icon-512.png', alt: 'School monogram', style: 'width:140px;height:140px;margin:0 auto;border-radius:50%' }), el('h2', { textContent: title, style: 'text-align:center' }), ...kids));
     document.body.append(box);
   }
   const close = () => { if (box) box.remove(); box = null; };
@@ -96,10 +96,5 @@
   setInterval(() => { if (sessionStorage.getItem(SES) && !me()) { sessionStorage.removeItem(SES); location.reload(); } }, 3000);
   if (!load().users.length) setup();
   else if (!user) login();
-  else if (user.role !== 'admin') {
-    const blocked = '[data-tab="fees"],[data-goto="fees"],#qa-collect-fee,[data-open-month],#btn-open-settings,#btn-sync-status';
-    document.head.append(el('style', { textContent: blocked + '{display:none!important}' }));
-    document.addEventListener('click', e => { if (e.target.closest(blocked)) { e.stopPropagation(); e.preventDefault(); } }, true);
-  }
   });
 })();
