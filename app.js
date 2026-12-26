@@ -2345,6 +2345,32 @@
     return { receipts, inMonth, opening, fee, other, expense, closing: opening + fee + other - expense, expected, forMonth, pending, old };
   }
 
+  function hisabTable(d, canDelete) {
+    const list = [
+      ...d.receipts.map(r => ({ date: r.date, detail: `Fee #${r.receiptNo} ${r.name}`, income: r.amount })),
+      ...d.inMonth.map(c => ({ date: c.date, detail: c.detail, id: c.id, [c.type === 'income' ? 'income' : 'expense']: c.amount }))
+    ].sort((a, b) => a.date.localeCompare(b.date));
+    const cell = (v, right) => `<td style="border:1px solid #888;padding:3px 4px;${right ? 'text-align:right;white-space:nowrap' : ''}">${v}</td>`;
+    const num = n => n ? esc(Number(n).toLocaleString('en-US')) : '';
+    const rows = list.map(x => `<tr>${cell(esc(x.date.slice(8) + '/' + x.date.slice(5, 7)))}${cell(esc(x.detail) + (canDelete && x.id ? ` <button type="button" class="btn btn-outline btn-sm" data-h-del="${esc(x.id)}">✕</button>` : ''))}${cell(num(x.income), true)}${cell(num(x.expense), true)}</tr>`).join('');
+    return `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${['Date', 'Tafseel', 'Income', 'Kharcha'].map(h => cell(`<b>${h}</b>`)).join('')}</tr>${rows}<tr>${cell('')}${cell('<b>Total</b>')}${cell(`<b>${num(d.fee + d.other) || 0}</b>`, true)}${cell(`<b>${num(d.expense) || 0}</b>`, true)}</tr></table>`;
+  }
+
+  function printHisab(month, d, lines) {
+    document.getElementById('hisab-print')?.remove();
+    const box = document.createElement('div');
+    box.id = 'hisab-print';
+    box.innerHTML = `<style>#hisab-print{display:none}@media print{body>*:not(#hisab-print){display:none!important}body{background:#fff!important}#hisab-print{display:block;color:#000;background:#fff;padding:8px;font-family:sans-serif}}</style>
+      <h2 style="text-align:center;margin:0">${esc(state.settings.schoolName)}</h2>
+      <p style="text-align:center">Income aur Kharcha Report: ${esc(formatMonthNice(month))}</p>
+      ${hisabTable(d, false)}
+      <h3>Summary</h3>
+      <table style="width:100%;font-size:12px">${lines.map(([a, b]) => `<tr><td>${esc(a)}</td><td style="text-align:right"><b>${esc(money(b))}</b></td></tr>`).join('')}</table>
+      <p style="margin-top:40px">Dastakhat: ____________________</p>`;
+    document.body.appendChild(box);
+    window.print();
+  }
+
   function openHisab(month = currentMonthStr()) {
     const d = hisabData(month);
     const lines = [
@@ -2367,14 +2393,14 @@
           <input name="amount" type="number" min="1" class="input" placeholder="Raqam" required />
           <button type="submit" class="btn btn-primary">Save</button>
         </form>
-        <strong>Fee Receipts (date wise)</strong>
-        ${d.receipts.map(r => row(esc(`${r.date} · #${r.receiptNo} · ${r.name}`), esc(money(r.amount)))).join('') || '<div class="text-xs muted">Koi receipt nahi</div>'}
-        <strong>Kharcha / Dusri Income</strong>
-        ${d.inMonth.map(c => row(esc(`${c.date} · ${c.detail}`), esc((c.type === 'expense' ? '- ' : '+ ') + money(c.amount)), `<button type="button" class="btn btn-outline btn-sm" data-h-del="${esc(c.id)}">✕</button>`)).join('') || '<div class="text-xs muted">Koi entry nahi</div>'}
+        <strong>Income aur Kharcha (date wise)</strong>
+        ${hisabTable(d, true)}
+        <button id="h-print" class="btn btn-primary">🖨️ Mahine ki Report Print karein</button>
       </div>`, root => {
       root.querySelector('#h-close').onclick = closeModal;
       root.querySelector('#h-month').onchange = e => openHisab(e.target.value || currentMonthStr());
       root.querySelector('#h-copy').onclick = () => navigator.clipboard.writeText(`${state.settings.schoolName}\nHisaab: ${formatMonthNice(month)}\n` + lines.map(([a, b]) => `${a}: ${money(b)}`).join('\n')).then(() => toast('Report copy ho gayi'));
+      root.querySelector('#h-print').onclick = () => printHisab(month, d, lines);
       root.querySelector('#h-form').onsubmit = async e => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -2399,7 +2425,7 @@
     btn.innerHTML = '<span style="font-size:18px;line-height:20px">📒</span><span>Hisaab</span>';
     btn.onclick = () => openHisab();
     last.parentElement.style.gridTemplateColumns = 'repeat(6, 1fr)';
-    last.after(btn);
+    last.before(btn);
   }
 
   addHisabTab();
