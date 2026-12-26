@@ -169,6 +169,7 @@ window.SchoolStorage = (() => {
     if (!navigator.onLine) {
       status = { ...status, mode: 'offline', lastError: 'No internet connection' };
       emitStatus();
+      window.addEventListener('online', () => initCloud(meta, onRemoteData), { once: true });
       return;
     }
     try {
@@ -183,7 +184,10 @@ window.SchoolStorage = (() => {
         emitStatus();
         try {
           const remote = await pullFromCloud();
-          if (remote && onRemoteData) onRemoteData(remote);
+          if (remote && onRemoteData) await onRemoteData(remote);
+          // Offline mein ki gayi tabdeeli net aate hi cloud bhejein
+          const local = await loadLocalState();
+          if (local && !local.isDemo && (!remote || local.updatedAt > (remote.updatedAt || 0) + 2000)) await pushToCloud(local);
           const ref = mods.doc(fbDb, 'users', user.uid, 'schoolData', 'main');
           mods.onSnapshot(ref, (snap) => {
             if (snap.exists() && !snap.metadata.hasPendingWrites && onRemoteData) onRemoteData(snap.data());
@@ -202,6 +206,7 @@ window.SchoolStorage = (() => {
       });
     } catch (err) {
       status = { ...status, mode: 'error', lastError: err.message || 'Could not load Firebase' };
+      window.addEventListener('online', () => initCloud(meta, onRemoteData), { once: true });
       emitStatus();
     }
   }

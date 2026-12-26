@@ -1,4 +1,4 @@
-const CACHE_NAME = 'school-manager-v24';
+const CACHE_NAME = 'school-manager-v25';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -23,7 +23,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+        keys.filter((k) => k !== CACHE_NAME && k !== 'fb-sdk').map((k) => caches.delete(k))
       )
     )
   );
@@ -35,6 +35,17 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  // Firebase ki files save rakhein taake offline bhi login yaad rahe
+  if (url.href.startsWith('https://www.gstatic.com/firebasejs/')) {
+    event.respondWith(caches.open('fb-sdk').then(async (c) => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) c.put(req, res.clone());
+      return res;
+    }));
+    return;
+  }
   // Let Firebase / external API calls always go to network
   if (url.origin !== self.location.origin) {
     return;
