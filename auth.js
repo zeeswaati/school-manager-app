@@ -121,6 +121,13 @@
     const user = me(), kids = [el('p', { textContent: `${user.name} (${user.role}) — ${user.phone}` })];
     if (user.role === 'admin') {
       if (!load().cloud) kids.push(button('Enable username login on all phones', enableCloud));
+      kids.push(button(load().sms ? 'Auto SMS: change gateway login' : 'Set up Auto SMS', async () => {
+        const u = prompt('SMS Gateway username (empty = turn off)');
+        if (u === null) return;
+        const p = u && prompt('SMS Gateway password');
+        if (u && !p) return;
+        const d = load(); d.sms = u ? { u: u.trim(), p: p.trim() } : null; await save(d); account();
+      }));
       kids.push(button('Edit My Profile', () => edit(user)), button('+ Add Coordinator', () => edit()));
       load().users.filter(x => x.role === 'coordinator').forEach(c => kids.push(
         el('strong', { textContent: `${c.name} — ${c.phone} (${c.username})` }),
@@ -136,7 +143,41 @@
     screen(role === 'admin' ? 'Admin' : 'Coordinator', ...f, button('Save', async () => { if (await saveUser(f, role, old)) account(); }), button('Back', account, 'btn btn-outline'));
   }
 
+  // SMS buttons: gateway set ho to messaging app ke baghair bhejein
+  document.addEventListener('click', async e => {
+    const link = e.target.closest?.('a[href^="sms:"]');
+    const sms = link && SM.getAuth()?.sms;
+    if (!sms) return;
+    e.preventDefault();
+    const href = link.getAttribute('href');
+    let phone = decodeURIComponent(href.slice(4).split(/[?&;]/)[0]).replace(/[^\d+]/g, '');
+    phone = phone.replace(/^0/, '+92').replace(/^92/, '+92');
+    const message = decodeURIComponent((href.match(/body=([^&]*)/) || [])[1] || '');
+    if (!phone || !message || !confirm(`Send SMS to ${phone}?`)) return;
+    try {
+      const res = await fetch('https://api.sms-gate.app/3rdparty/v1/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Basic ' + btoa(sms.u + ':' + sms.p) },
+        body: JSON.stringify({ message, phoneNumbers: [phone] })
+      });
+      if (!res.ok) throw new Error('Gateway error ' + res.status);
+      alert('SMS handed to the gateway phone for ' + phone);
+    } catch (err) { alert('SMS NOT sent: ' + err.message); }
+  }, true);
+
   SM.ready.then(() => {
+  // Patti sirf tab jab sync nahi ho rahi
+  const bar = el('div', { style: 'display:none;position:fixed;left:0;right:0;bottom:70px;z-index:50;background:#b91c1c;color:#fff;padding:8px;text-align:center;font-size:13px' });
+  document.body.append(bar);
+  let timer;
+  SchoolStorage.onStatusChange(st => {
+    clearTimeout(timer);
+    if (st.mode === 'synced' || st.mode === 'syncing') { bar.style.display = 'none'; return; }
+    timer = setTimeout(() => {
+      bar.textContent = st.mode === 'offline' ? 'No internet: changes are not in the cloud yet' : 'NOT SYNCED: log out and log in again with internet on';
+      bar.style.display = 'block';
+    }, 6000);
+  });
   document.querySelector('.header-actions').append(button('👤', account, 'icon-btn'));
   const user = me();
   setInterval(() => { if (sessionStorage.getItem(SES) && !me()) { sessionStorage.removeItem(SES); location.reload(); } }, 3000);

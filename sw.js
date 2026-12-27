@@ -1,4 +1,4 @@
-const CACHE_NAME = 'school-manager-v28';
+const CACHE_NAME = 'school-manager-v30';
 const CORE_ASSETS = [
   './',
   './index.html',

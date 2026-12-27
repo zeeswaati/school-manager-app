@@ -285,6 +285,7 @@ window.SchoolStorage = (() => {
     if (!fbAuth || !fbAuth.currentUser || !fbDb || !fbMods) {
       return { ok: false, reason: 'not-signed-in' };
     }
+    pending = true;
     if (!navigator.onLine) {
       status = { ...status, mode: 'offline' };
       emitStatus();
@@ -300,6 +301,7 @@ window.SchoolStorage = (() => {
         syncedAt: new Date().toISOString()
       };
       await fbMods.setDoc(ref, payload);
+      pending = false;
       status = { ...status, mode: 'synced', lastSyncedAt: Date.now(), lastError: '' };
       emitStatus();
       return { ok: true };
@@ -309,6 +311,17 @@ window.SchoolStorage = (() => {
       return { ok: false, reason: err.message };
     }
   }
+
+  // Jo upload reh gaya ho, khud dobara bhejein
+  let pending = false;
+  async function retry() {
+    if (!pending || !navigator.onLine || document.hidden) return;
+    const local = await loadLocalState();
+    if (local) await pushToCloud(local);
+  }
+  setInterval(retry, 20000);
+  window.addEventListener('online', retry);
+  document.addEventListener('visibilitychange', retry);
 
   async function pullFromCloud() {
     if (!fbAuth || !fbAuth.currentUser || !fbDb || !fbMods) return null;
