@@ -1986,7 +1986,7 @@
               <button id="fb-logout" class="btn btn-danger-soft btn-sm">Sign Out</button>
             </div>
           ` : `
-            <textarea id="fb-config-input" class="textarea" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' style="font-family:monospace;font-size:12px">${esc(cfgStr)}</textarea>
+            <textarea id="fb-config-input" class="textarea" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' style="font-family:monospace;font-size:12px">${esc(cfgStr || JSON.stringify({ apiKey: "AIzaSyANRMMbA7CS5iUtGAHFDBaI3PHaisO-KMY", authDomain: "alsuffa-school.firebaseapp.com", projectId: "alsuffa-school", storageBucket: "alsuffa-school.firebasestorage.app", messagingSenderId: "993231463996", appId: "1:993231463996:web:2f524369b4a0ffcd864539" }))}</textarea>
             <div class="grid-2">
               <input id="fb-email" class="input" type="email" placeholder="School email" />
               <input id="fb-pass" class="input" type="password" placeholder="Password (6+ chars)" />
@@ -2257,7 +2257,9 @@
     ready: new Promise(r => { smResolve = r; }),
     getAuth: () => state.auth,
     setAuth: async a => { state.auth = a; await saveState(); },
-    openCloud: () => openCloudModal()
+    openCloud: () => openCloudModal(),
+    apply: async remote => { state = normalizeState(remote); await SchoolStorage.saveLocalState(state); },
+    push: () => SchoolStorage.pushToCloud(state)
   };
 
   async function boot() {

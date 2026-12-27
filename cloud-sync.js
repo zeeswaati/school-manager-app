@@ -17,6 +17,7 @@ window.SchoolStorage = (() => {
   const LS_BACKUP_KEY = 'school_manager_ls_mirror_v2';
   const FB_SDK_VER = '10.12.5';
 
+  const CONFIG = { apiKey: "AIzaSyANRMMbA7CS5iUtGAHFDBaI3PHaisO-KMY", authDomain: "alsuffa-school.firebaseapp.com", projectId: "alsuffa-school", storageBucket: "alsuffa-school.firebasestorage.app", messagingSenderId: "993231463996", appId: "1:993231463996:web:2f524369b4a0ffcd864539" };
   let dbPromise = null;
   let fbApp = null;
   let fbAuth = null;
@@ -160,7 +161,52 @@ window.SchoolStorage = (() => {
     return { app: fbApp, auth: fbAuth, db: fbDb, mods: fbMods };
   }
 
+  // Username/password login: har user ka apna Firebase account
+  const mail = (u) => `${u}@alsuffa-school.app`;
+  const dataRef = () => fbMods.doc(fbDb, 'school', 'data');
+
+  async function staffLogin(username, password) {
+    await signIn(CONFIG, mail(username), password);
+    return pullFromCloud();
+  }
+
+  async function claimOwner(username, password) {
+    const { auth, db, mods } = await ensureFirebase(CONFIG);
+    let cred;
+    try { cred = await mods.createUserWithEmailAndPassword(auth, mail(username), password); }
+    catch (e) { cred = await mods.signInWithEmailAndPassword(auth, mail(username), password); }
+    const ref = mods.doc(db, 'school', 'owner');
+    const owner = await mods.getDoc(ref);
+    if (!owner.exists()) await mods.setDoc(ref, { uid: cred.user.uid });
+    else if (owner.data().uid !== cred.user.uid) throw new Error('Another admin already owns this school');
+    status = { ...status, uid: cred.user.uid, userEmail: mail(username) };
+    return cred.user.uid;
+  }
+
+  // Alag app instance, taake admin sign out na ho
+  async function createStaff(username, password) {
+    const { db, mods } = await ensureFirebase(CONFIG);
+    const second = mods.getApps().find((a) => a.name === 'staff') || mods.initializeApp(CONFIG, 'staff');
+    const auth = mods.getAuth(second);
+    let cred;
+    try { cred = await mods.createUserWithEmailAndPassword(auth, mail(username), password); }
+    catch (e) { cred = await mods.signInWithEmailAndPassword(auth, mail(username), password); }
+    await mods.setDoc(mods.doc(db, 'school', 'owner', 'members', cred.user.uid), { username });
+    await mods.signOut(auth);
+    return cred.user.uid;
+  }
+
+  async function removeStaff(uid) {
+    const { db, mods } = await ensureFirebase(CONFIG);
+    await mods.deleteDoc(mods.doc(db, 'school', 'owner', 'members', uid));
+  }
+
+  async function changeMyPassword(password) {
+    await fbMods.updatePassword(fbAuth.currentUser, password);
+  }
+
   async function initCloud(meta, onRemoteData) {
+    meta.firebaseConfig = meta.firebaseConfig || CONFIG;
     if (!meta.firebaseConfig) {
       status = { ...status, mode: 'local', userEmail: '', uid: '', lastError: '' };
       emitStatus();
@@ -188,7 +234,7 @@ window.SchoolStorage = (() => {
           // Offline mein ki gayi tabdeeli net aate hi cloud bhejein
           const local = await loadLocalState();
           if (local && !local.isDemo && (!remote || local.updatedAt > (remote.updatedAt || 0) + 2000)) await pushToCloud(local);
-          const ref = mods.doc(fbDb, 'users', user.uid, 'schoolData', 'main');
+          const ref = dataRef();
           mods.onSnapshot(ref, (snap) => {
             if (snap.exists() && !snap.metadata.hasPendingWrites && onRemoteData) onRemoteData(snap.data());
           }, () => {});
@@ -247,7 +293,7 @@ window.SchoolStorage = (() => {
     status = { ...status, mode: 'syncing', lastError: '' };
     emitStatus();
     try {
-      const ref = fbMods.doc(fbDb, 'users', fbAuth.currentUser.uid, 'schoolData', 'main');
+      const ref = dataRef();
       const payload = {
         ...stateObj,
         updatedAt: Date.now(),
@@ -266,7 +312,7 @@ window.SchoolStorage = (() => {
 
   async function pullFromCloud() {
     if (!fbAuth || !fbAuth.currentUser || !fbDb || !fbMods) return null;
-    const ref = fbMods.doc(fbDb, 'users', fbAuth.currentUser.uid, 'schoolData', 'main');
+    const ref = dataRef();
     const snap = await fbMods.getDoc(ref);
     if (!snap.exists()) return null;
     return snap.data();
@@ -311,6 +357,11 @@ window.SchoolStorage = (() => {
     signOutCloud,
     pushToCloud,
     pullFromCloud,
+    staffLogin,
+    claimOwner,
+    createStaff,
+    removeStaff,
+    changeMyPassword,
     sendViaBackend,
     checkBackendHealth,
     onStatusChange,
