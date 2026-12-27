@@ -2351,13 +2351,13 @@
 
   function hisabTable(d, canDelete) {
     const list = [
-      ...d.receipts.map(r => ({ date: r.date, detail: `Fee #${r.receiptNo} ${r.name}`, income: r.amount })),
+      ...d.receipts.map(r => ({ date: r.date, no: r.receiptNo, detail: r.name, income: r.amount })),
       ...d.inMonth.map(c => ({ date: c.date, detail: c.detail, id: c.id, [c.type === 'income' ? 'income' : 'expense']: c.amount }))
     ].sort((a, b) => a.date.localeCompare(b.date));
     const cell = (v, right) => `<td style="border:1px solid #888;padding:3px 4px;${right ? 'text-align:right;white-space:nowrap' : ''}">${v}</td>`;
     const num = n => n ? esc(Number(n).toLocaleString('en-US')) : '';
-    const rows = list.map(x => `<tr>${cell(esc(x.date.slice(8) + '/' + x.date.slice(5, 7)))}${cell(esc(x.detail) + (canDelete && x.id ? ` <button type="button" class="btn btn-outline btn-sm" data-h-del="${esc(x.id)}">✕</button>` : ''))}${cell(num(x.income), true)}${cell(num(x.expense), true)}</tr>`).join('');
-    return `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${['Date', 'Description', 'Income', 'Expense'].map(h => cell(`<b>${h}</b>`)).join('')}</tr>${rows}<tr>${cell('')}${cell('<b>Total</b>')}${cell(`<b>${num(d.fee + d.other) || 0}</b>`, true)}${cell(`<b>${num(d.expense) || 0}</b>`, true)}</tr></table>`;
+    const rows = list.map(x => `<tr>${cell(esc(x.date.slice(8) + '/' + x.date.slice(5, 7)))}${cell(esc(x.no || ''))}${cell(esc(x.detail) + (canDelete && x.id ? ` <button type="button" class="btn btn-outline btn-sm" data-h-del="${esc(x.id)}">✕</button>` : ''))}${cell(num(x.income), true)}${cell(num(x.expense), true)}</tr>`).join('');
+    return `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${['Date', 'Receipt No', 'Name / Description', 'Income', 'Expense'].map(h => cell(`<b>${h}</b>`)).join('')}</tr>${rows}<tr>${cell('')}${cell('')}${cell('<b>Total</b>')}${cell(`<b>${num(d.fee + d.other) || 0}</b>`, true)}${cell(`<b>${num(d.expense) || 0}</b>`, true)}</tr></table>`;
   }
 
   function registerRows(month) {
