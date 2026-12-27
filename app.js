@@ -2305,8 +2305,8 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
-    // Init Firebase cloud sync if user configured it
-    if (meta.firebaseConfig) {
+    // Init Firebase cloud sync
+    {
       store.initCloud(meta, (remote) => {
         if (!remote || !Array.isArray(remote.students)) return;
         const remoteTs = Number(remote.updatedAt) || 0;
