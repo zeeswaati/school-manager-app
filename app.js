@@ -1589,7 +1589,7 @@
 
   function receiptText(student, last) {
     const i = receiptInfo(student, last);
-    return `Dear ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPrevious Arrears: ${money(i.previous)}\nCurrent Month Fee: ${money(i.current)}\nTotal Payable: ${money(i.total)}\nAmount Paid: ${money(i.paid)}\nBalance: ${money(i.remaining)}\n${i.paid > i.total ? `Advance: ${money(i.paid - i.total)}\n` : ''}Shukriya,\n${state.settings.schoolName}`;
+    return `Dear ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPrevious Arrears: ${money(i.previous)}\nCurrent Month Fee: ${money(i.current)}\nTotal Payable: ${money(i.total)}\nAmount Received: ${money(i.paid)}\nBalance: ${money(i.remaining)}\n${i.paid > i.total ? `Advance: ${money(i.paid - i.total)}\n` : ''}Shukriya,\n${state.settings.schoolName}`;
   }
 
   function payFee(student, month, amount, info) {
@@ -1794,7 +1794,7 @@
           <div class="row-between"><span class="muted">Previous Arrears</span><strong>${esc(money(info.previous))}</strong></div>
           <div class="row-between"><span class="muted">Current Month Fee</span><strong>${esc(money(info.current))}</strong></div>
           <div class="row-between"><span class="muted">Total Payable</span><strong>${esc(money(info.total))}</strong></div>
-          <div class="row-between"><span class="muted">Amount Paid</span><strong class="text-success">${esc(money(info.paid))}</strong></div>
+          <div class="row-between"><span class="muted">Amount Received</span><strong class="text-success">${esc(money(info.paid))}</strong></div>
           <div class="row-between"><span class="muted">Balance</span><strong class="text-danger">${esc(money(info.remaining))}</strong></div>
           ${info.paid > info.total ? `<div class="row-between"><span class="muted">Advance</span><strong class="text-success">${esc(money(info.paid - info.total))}</strong></div>` : ''}
           <div class="sep-top stack-sm" style="gap:4px"><div class="text-xs muted">Payment allocation:</div>${info.parts.map(p => `<div class="row-between text-xs muted"><span>${esc(formatMonthNice(p.month))} · ${esc(p.method)}</span><span>${esc(money(p.amount))}</span></div>`).join('')}</div>
@@ -2387,7 +2387,7 @@
     const cell = v => `<td style="border:1px solid #888;padding:3px 5px;white-space:nowrap">${v}</td>`;
     const tr = (cols, id) => `<tr${id ? ` data-reg="${esc(id)}"` : ''}>${cols.map(cell).join('')}</tr>`;
     const t = k => n(rows.reduce((x, r) => x + r[k], 0));
-    return `<div style="overflow-x:auto;flex-shrink:0"><table style="border-collapse:collapse;font-size:12px;width:100%">${tr(['Name', 'Class', 'Dues', 'Current Fee', 'Total', 'Paid', 'Paid Date', 'Receipt Num', 'Remaining'].map(h => `<b>${h}</b>`))}${rows.map(r => tr([esc(r.name), esc(r.cls), n(r.dues), n(r.current), n(r.total), n(r.paid), r.date, esc(r.receipt), n(r.remaining)], r.id)).join('')}${tr(['<b>Total</b>', '', t('dues'), t('current'), t('total'), t('paid'), '', '', t('remaining')])}</table></div>`;
+    return `<div style="overflow-x:auto;flex-shrink:0"><table style="border-collapse:collapse;font-size:12px;width:100%">${tr(['Name', 'Class', 'Dues', 'Current Fee', 'Total', 'Received', 'Received Date', 'Receipt No', 'Remaining'].map(h => `<b>${h}</b>`))}${rows.map(r => tr([esc(r.name), esc(r.cls), n(r.dues), n(r.current), n(r.total), n(r.paid), r.date, esc(r.receipt), n(r.remaining)], r.id)).join('')}${tr(['<b>Total</b>', '', t('dues'), t('current'), t('total'), t('paid'), '', '', t('remaining')])}</table></div>`;
   }
 
   function printHisab(month, d, lines) {
@@ -2413,7 +2413,7 @@
     const reg = registerRows(month);
     const t = k => reg.reduce((n, r) => n + r[k], 0);
     const lines = [
-      ['Total Arrears', t('dues')], ['Current Fee', t('current')], ['Total', t('total')], ['Paid', t('paid')], ['Remaining', t('remaining')],
+      ['Total Arrears', t('dues')], ['Current Fee', t('current')], ['Total', t('total')], ['Received', t('paid')], ['Remaining', t('remaining')],
       ['Opening Balance', d.opening], ['Fees Received This Month', d.fee], ['Other income', d.other], ['Expense', d.expense], ['Closing Balance', d.closing]
     ];
     const row = (a, b, extra = '') => `<div class="row-between text-xs" style="gap:8px"><span>${a}</span><span style="white-space:nowrap">${b} ${extra}</span></div>`;
