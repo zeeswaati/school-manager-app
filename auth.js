@@ -81,7 +81,7 @@
     }
     // Offline, ya cloud login abhi enable nahi
     const d = load(), user = d.users.find(x => x.username === id);
-    if (!user || user.pass !== await hash(pass) || (d.cloud && navigator.onLine)) return alert(cloudError && !/invalid|credential|password|user-not/i.test(cloudError.message) ? 'Cloud error: ' + cloudError.message : 'Incorrect username or password');
+    if (!user || user.pass !== await hash(pass) || (d.cloud && navigator.onLine && !/network/i.test(cloudError?.message || ''))) return alert(cloudError && !/invalid|credential|password|user-not/i.test(cloudError.message) ? 'Cloud error: ' + cloudError.message : 'Incorrect username or password');
     sessionStorage.setItem(SES, id);
     location.reload();
   }
