@@ -1,13 +1,13 @@
 {
   "name": "Al-Suffah International Public School",
   "short_name": "Al-Suffah School",
-  "description": "Manage students, daily attendance, absent SMS/WhatsApp alerts, monthly fees, and parent groups — works offline with cloud sync backup.",
+  "description": "Manage students, daily attendance, absent SMS/WhatsApp alerts, monthly fees, accounts register, and parent groups — works offline with cloud sync backup.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0f766e",
-  "theme_color": "#0f766e",
+  "background_color": "#4f46e5",
+  "theme_color": "#4f46e5",
   "categories": ["education", "productivity"],
   "icons": [
     {
@@ -31,8 +31,8 @@
   ],
   "shortcuts": [
     {
-      "name": "Take Hazri",
-      "short_name": "Hazri",
+      "name": "Take Attendance",
+      "short_name": "Attendance",
       "url": "./index.html#attendance"
     },
     {
