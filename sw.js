@@ -1,11 +1,13 @@
-const CACHE_NAME = 'school-manager-v35';
+const CACHE_NAME = 'school-manager-v36';
+const FB_CACHE = 'fb-sdk';
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './utils.js',
+  './cloud-sync.js',
   './app.js',
   './auth.js',
-  './cloud-sync.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -23,7 +25,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((k) => k !== CACHE_NAME && k !== 'fb-sdk').map((k) => caches.delete(k))
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== FB_CACHE)
+          .map((k) => caches.delete(k))
       )
     )
   );
@@ -35,33 +39,40 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Firebase ki files save rakhein taake offline bhi login yaad rahe
+
+  // Cache Firebase SDK modules so offline login persistence continues to work
   if (url.href.startsWith('https://www.gstatic.com/firebasejs/')) {
-    event.respondWith(caches.open('fb-sdk').then(async (c) => {
-      const hit = await c.match(req);
-      if (hit) return hit;
-      const res = await fetch(req);
-      if (res.ok) c.put(req, res.clone());
-      return res;
-    }));
+    event.respondWith(
+      caches.open(FB_CACHE).then(async (cache) => {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      })
+    );
     return;
   }
-  // Let Firebase / external API calls always go to network
+
+  // Let other external API / Firestore calls always hit the network
   if (url.origin !== self.location.origin) {
     return;
   }
 
+  // Stale-while-revalidate for local app assets with safe offline fallback
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.match(req, { ignoreSearch: true }).then((cached) => {
       const fetchPromise = fetch(req)
         .then((res) => {
-          if (res && res.status === 200) {
+          if (res && res.status === 200 && res.type === 'basic') {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
           }
           return res;
         })
-        .catch(() => cached);
+        .catch(() => cached || (req.mode === 'navigate'
+          ? caches.match('./index.html')
+          : new Response('Offline', { status: 503, statusText: 'Offline' })));
 
       return cached || fetchPromise;
     })

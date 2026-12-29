@@ -1,29 +1,26 @@
 (() => {
   const store = window.SchoolStorage;
+  const U = window.SMUtils;
+  const {
+    SHORT_MONTHS,
+    pad,
+    todayStr,
+    currentMonthStr,
+    prevMonthStr,
+    formatDateNice,
+    formatMonthNice,
+    uid,
+    esc,
+    safeUrl,
+    formatMoney,
+    formatCompactAmount,
+    normalizeWA,
+    normalizeSMS,
+    initials,
+    csvCell,
+    parseFirebaseConfig
+  } = U;
 
-  function pad(n) { return String(n).padStart(2, '0'); }
-  function todayStr() {
-    const d = new Date();
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
-  function currentMonthStr() {
-    const d = new Date();
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-  }
-  function formatDateNice(s) {
-    if (!s) return '';
-    const p = s.split('-').map(Number);
-    if (p.length !== 3) return s;
-    return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-PK', {
-      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
-    });
-  }
-  function formatMonthNice(s) {
-    if (!s) return '';
-    const p = s.split('-').map(Number);
-    if (p.length !== 2) return s;
-    return new Date(p[0], p[1] - 1, 1).toLocaleDateString('en-PK', { month: 'long', year: 'numeric' });
-  }
   function timeAgo(ts) {
     if (!ts) return 'Never';
     const diffMin = Math.floor((Date.now() - ts) / 60000);
@@ -33,28 +30,6 @@
     if (diffHr < 24) return `${diffHr}h ago`;
     return `${Math.floor(diffHr / 24)}d ago`;
   }
-  function uid(prefix = 'id') {
-    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-  }
-  function esc(str) {
-    return String(str ?? '').replace(/[&<>"']/g, m => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[m]));
-  }
-  function formatMoney(n, cur = 'Rs.') {
-    return `${cur} ${(Math.round(Number(n) || 0)).toLocaleString('en-PK')}`;
-  }
-  function normalizeWA(phone, code = '92') {
-    let d = String(phone || '').replace(/\D/g, '');
-    if (!d) return '';
-    if (d.startsWith('00')) d = d.slice(2);
-    if (d.startsWith('0') && d.length >= 10) d = code + d.slice(1);
-    else if (d.length === 10 && d.startsWith('3')) d = code + d;
-    return d;
-  }
-  function normalizeSMS(phone) {
-    return String(phone || '').replace(/[^\d+]/g, '');
-  }
   function waUrl(phone, text) {
     const num = normalizeWA(phone, state.settings.countryCode || '92');
     const msg = encodeURIComponent(text || '');
@@ -62,14 +37,6 @@
   }
   function smsUrl(phone, text) {
     return `sms:${normalizeSMS(phone)}?body=${encodeURIComponent(text || '')}`;
-  }
-  function initials(name) {
-    const parts = String(name || '?').trim().split(/\s+/);
-    return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || '?';
-  }
-  function csvCell(v) {
-    const s = String(v ?? '');
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
   function downloadFile(filename, content, mime = 'text/plain;charset=utf-8') {
     const blob = new Blob([content], { type: mime });
@@ -169,12 +136,6 @@
     };
   }
 
-  function prevMonthStr(monthStr, back = 1) {
-    const [y, m] = String(monthStr || currentMonthStr()).split('-').map(Number);
-    const d = new Date(y, m - 1 - back, 1);
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-  }
-
   function normalizeState(raw) {
     const def = buildDemoState();
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.students)) return def;
@@ -182,8 +143,13 @@
       ...def,
       ...raw,
       settings: { ...def.settings, ...(raw.settings || {}) },
+      students: raw.students.filter(s => s && typeof s === 'object'),
+      attendance: raw.attendance && typeof raw.attendance === 'object' ? raw.attendance : {},
+      fees: Array.isArray(raw.fees) ? raw.fees.filter(f => f && typeof f === 'object') : [],
+      cash: Array.isArray(raw.cash) ? raw.cash.filter(c => c && typeof c === 'object') : [],
+      groups: Array.isArray(raw.groups) ? raw.groups.filter(g => g && typeof g === 'object') : [],
       templates: Array.isArray(raw.templates) && raw.templates.length ? raw.templates : defaultTemplates(),
-      absentAlertsSent: raw.absentAlertsSent || {},
+      absentAlertsSent: raw.absentAlertsSent && typeof raw.absentAlertsSent === 'object' ? raw.absentAlertsSent : {},
       feeOverrides: raw.feeOverrides && typeof raw.feeOverrides === 'object' ? raw.feeOverrides : {},
       messageLogs: Array.isArray(raw.messageLogs) ? raw.messageLogs : []
     };
@@ -242,6 +208,10 @@
       syncTimer = setTimeout(async () => {
         const res = await store.pushToCloud(state);
         if (res.ok) {
+          if (res.updatedAt && state.updatedAt !== res.updatedAt) {
+            state.updatedAt = res.updatedAt;
+            await store.saveLocalState(state, true);
+          }
           meta.lastSyncedAt = Date.now();
           meta.changesSinceBackup = 0;
           await store.saveMeta(meta);
@@ -277,64 +247,10 @@
     return String(body || '').replace(/\{school\}|\{date\}|\{month\}|\{student\}|\{parent\}|\{class\}|\{amount\}/g, m => map[m] ?? m);
   }
 
-  const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-  function getMonthExpectedFee(student, month) {
-    const ov = state.feeOverrides && state.feeOverrides[student.id];
-    if (ov && Object.prototype.hasOwnProperty.call(ov, month)) {
-      return Math.max(0, Number(ov[month]) || 0);
-    }
-    return Math.max(0, Number(student.monthlyFee) || 0);
-  }
-
-  function hasMonthOverride(student, month) {
-    const ov = state.feeOverrides && state.feeOverrides[student.id];
-    return !!(ov && Object.prototype.hasOwnProperty.call(ov, month));
-  }
-
-  function getFeeSummary(student, month) {
-    const payments = state.fees.filter(f => f.studentId === student.id && f.month === month);
-    const paid = payments.reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
-    const overridden = hasMonthOverride(student, month);
-    const beforeAdm = !!(student.admissionMonth && month < student.admissionMonth && paid === 0 && !overridden);
-    const isFuture = month > currentMonthStr() && paid === 0 && !overridden;
-    const total = beforeAdm ? 0 : getMonthExpectedFee(student, month);
-    const isWaived = overridden && total === 0 && paid === 0;
-    const balance = Math.max(0, total - paid);
-    let status = 'Unpaid';
-    if (beforeAdm) status = 'N/A';
-    else if (isWaived) status = 'Waived';
-    else if (total === 0 || paid >= total) status = 'Paid';
-    else if (paid > 0) status = 'Partial';
-    else if (isFuture) status = 'Upcoming';
-    return { total, paid, balance, status, payments, isFuture, beforeAdm, isWaived, overridden };
-  }
-
-  function getStudentYearLedger(student, year) {
-    const months = [];
-    let expected = 0, paid = 0, due = 0, paidMonths = 0, dueMonths = 0;
-    const cur = currentMonthStr();
-    for (let m = 1; m <= 12; m++) {
-      const monthStr = `${year}-${pad(m)}`;
-      const fs = getFeeSummary(student, monthStr);
-      const countsAsDue = !fs.beforeAdm && !fs.isWaived && (monthStr <= cur || fs.paid > 0 || fs.overridden);
-      if (countsAsDue) {
-        expected += fs.total;
-        paid += fs.paid;
-        due += fs.balance;
-        if (fs.status === 'Paid') paidMonths++;
-        else if (fs.balance > 0) dueMonths++;
-      }
-      months.push({ monthStr, label: SHORT_MONTHS[m - 1], ...fs, countsAsDue });
-    }
-    return { year, months, expected, paid, due, paidMonths, dueMonths };
-  }
-
-  function formatCompactAmount(n) {
-    const v = Math.round(Number(n) || 0);
-    if (v >= 1000) return `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k`;
-    return String(v);
-  }
+  const getMonthExpectedFee = (student, month) => U.getMonthExpectedFee(state, student, month);
+  const hasMonthOverride = (student, month) => U.hasMonthOverride(state, student, month);
+  const getFeeSummary = (student, month) => U.getFeeSummary(state, student, month);
+  const getStudentYearLedger = (student, year) => U.getStudentYearLedger(state, student, year);
 
   function renderMonthGridHTML(student, year, dataAttr = 'data-open-month') {
     const ledger = getStudentYearLedger(student, year);
@@ -537,7 +453,7 @@
       ${deferredInstallPrompt ? `
         <div class="install-banner">
           <div class="min-w-0">
-            <div class="text-sm font-bold">Mobile App Install Karein</div>
+            <div class="text-sm font-bold">Install Mobile App</div>
             <div class="text-xs muted">Install on your home screen for quick access, even offline.</div>
           </div>
           <button id="btn-install-pwa" class="btn btn-primary btn-sm">Install</button>
@@ -612,8 +528,8 @@
                     <div class="text-xs muted truncate">${esc(s.className)} · ${esc(s.parentName)}</div>
                   </div>
                   <div class="row">
-                    <a href="${waUrl(s.phone, msg)}" target="_blank" rel="noopener noreferrer" data-absent-send="${s.id}" data-ch="WhatsApp" class="btn btn-wa-soft btn-sm">${ico.wa} WA</a>
-                    <a href="${smsUrl(s.phone, msg)}" data-absent-send="${s.id}" data-ch="SMS" class="btn btn-primary-soft btn-sm">${ico.sms} SMS</a>
+                    <a href="${esc(waUrl(s.phone, msg))}" target="_blank" rel="noopener noreferrer" data-absent-send="${esc(s.id)}" data-ch="WhatsApp" class="btn btn-wa-soft btn-sm">${ico.wa} WA</a>
+                    <a href="${esc(smsUrl(s.phone, msg))}" data-absent-send="${esc(s.id)}" data-ch="SMS" class="btn btn-primary-soft btn-sm">${ico.sms} SMS</a>
                   </div>
                 </div>
               `;
@@ -745,8 +661,8 @@
                 </div>
               </button>
               <div class="stack-sm" style="gap:5px">
-                <a href="${waUrl(s.phone, `Assalam-o-Alaikum ${s.parentName},\n`)}" target="_blank" rel="noopener noreferrer" class="icon-btn" style="background:var(--wa-soft);color:var(--success);border-color:transparent" title="WhatsApp">${ico.wa}</a>
-                <a href="${smsUrl(s.phone, '')}" class="icon-btn" style="background:var(--primary-soft);color:var(--primary);border-color:transparent" title="SMS">${ico.sms}</a>
+                <a href="${esc(waUrl(s.phone, `Assalam-o-Alaikum ${s.parentName},\n`))}" target="_blank" rel="noopener noreferrer" class="icon-btn" style="background:var(--wa-soft);color:var(--success);border-color:transparent" title="WhatsApp" aria-label="WhatsApp">${ico.wa}</a>
+                <a href="${esc(smsUrl(s.phone, ''))}" class="icon-btn" style="background:var(--primary-soft);color:var(--primary);border-color:transparent" title="SMS" aria-label="SMS">${ico.sms}</a>
               </div>
             </div>
           `;
@@ -760,7 +676,10 @@
       const pos = e.target.selectionStart;
       renderStudents(container);
       const next = document.getElementById('student-search');
-      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      if (next) {
+        next.focus();
+        if (typeof pos === 'number') next.setSelectionRange(pos, pos);
+      }
     };
     container.querySelectorAll('[data-class-chip]').forEach(btn => btn.onclick = () => {
       ui.studentClassFilter = btn.dataset.classChip;
@@ -846,9 +765,9 @@
                     ${sent ? `Alert sent (${esc(state.absentAlertsSent[ui.attDate][s.id].channel)} ${esc(state.absentAlertsSent[ui.attDate][s.id].time)})` : 'Parent alert not sent'}
                   </span>
                   <div class="row" style="gap:5px">
-                    <a href="${waUrl(s.phone, msg)}" target="_blank" rel="noopener noreferrer" data-att-send="${s.id}" data-ch="WhatsApp" class="btn btn-wa-soft btn-sm">${ico.wa} WA</a>
-                    <a href="${smsUrl(s.phone, msg)}" data-att-send="${s.id}" data-ch="SMS" class="btn btn-primary-soft btn-sm">${ico.sms} SMS</a>
-                    <button data-copy-absent="${s.id}" class="btn btn-outline btn-sm">${ico.copy}</button>
+                    <a href="${esc(waUrl(s.phone, msg))}" target="_blank" rel="noopener noreferrer" data-att-send="${esc(s.id)}" data-ch="WhatsApp" class="btn btn-wa-soft btn-sm">${ico.wa} WA</a>
+                    <a href="${esc(smsUrl(s.phone, msg))}" data-att-send="${esc(s.id)}" data-ch="SMS" class="btn btn-primary-soft btn-sm">${ico.sms} SMS</a>
+                    <button data-copy-absent="${esc(s.id)}" class="btn btn-outline btn-sm" aria-label="Copy absent message">${ico.copy}</button>
                   </div>
                 </div>
               ` : ''}
@@ -1158,7 +1077,9 @@
       student: sample.name,
       parent: sample.parentName,
       className: ui.waTargetType === 'group' && grp ? grp.className : sample.className,
-      amount: getFeeSummary(sample, currentMonthStr()).balance || sample.monthlyFee,
+      amount: ui.waTargetType === 'pending'
+        ? (getDues(sample).total || sample.monthlyFee)
+        : (getFeeSummary(sample, currentMonthStr()).balance || sample.monthlyFee),
       month: currentMonthStr(),
       date: todayStr()
     });
@@ -1178,13 +1099,13 @@
       ${ui.waSubTab === 'send' ? `
         <div class="card stack-md">
           <label class="field">
-            <span class="field-label">Kise Message Bhejna Hai?</span>
+            <span class="field-label">Recipient</span>
             <select id="wa-target-type" class="select">
               <option value="group" ${ui.waTargetType === 'group' ? 'selected' : ''}>WhatsApp Group (Copy & Open)</option>
               <option value="single" ${ui.waTargetType === 'single' ? 'selected' : ''}>Single Parent</option>
               <option value="class" ${ui.waTargetType === 'class' ? 'selected' : ''}>Whole Class Parents (Queue)</option>
               <option value="absent" ${ui.waTargetType === 'absent' ? 'selected' : ''}>Absent Students Today (${getTodayAbsent(todayStr(), 'All').length})</option>
-              <option value="pending" ${ui.waTargetType === 'pending' ? 'selected' : ''}>Pending Fee Parents (${state.students.filter(s => getFeeSummary(s, currentMonthStr()).balance > 0).length})</option>
+              <option value="pending" ${ui.waTargetType === 'pending' ? 'selected' : ''}>Pending Fee Parents (${state.students.filter(s => getDues(s).total > 0).length})</option>
             </select>
           </label>
 
@@ -1192,14 +1113,14 @@
             <label class="field">
               <span class="field-label">Select Group</span>
               <select id="wa-group-select" class="select">
-                ${state.groups.length ? state.groups.map(g => `<option value="${g.id}" ${ui.waSelectedGroupId === g.id ? 'selected' : ''}>${esc(g.name)} (${esc(g.className)})</option>`).join('') : `<option value="">No groups yet</option>`}
+                ${state.groups.length ? state.groups.map(g => `<option value="${esc(g.id)}" ${ui.waSelectedGroupId === g.id ? 'selected' : ''}>${esc(g.name)} (${esc(g.className)})</option>`).join('') : `<option value="">No groups yet</option>`}
               </select>
             </label>
           ` : ui.waTargetType === 'single' ? `
             <label class="field">
               <span class="field-label">Select Student / Parent</span>
               <select id="wa-student-select" class="select">
-                ${state.students.map(s => `<option value="${s.id}" ${ui.waSelectedStudentId === s.id ? 'selected' : ''}>${esc(s.name)} — ${esc(s.parentName)} (${esc(s.phone)})</option>`).join('')}
+                ${state.students.map(s => `<option value="${esc(s.id)}" ${ui.waSelectedStudentId === s.id ? 'selected' : ''}>${esc(s.name)} — ${esc(s.parentName)} (${esc(s.phone)})</option>`).join('')}
               </select>
             </label>
           ` : ui.waTargetType === 'class' ? `
@@ -1215,7 +1136,7 @@
             <span class="field-label">Template (Optional)</span>
             <select id="wa-template-select" class="select">
               <option value="">— Custom message —</option>
-              ${state.templates.map(t => `<option value="${t.id}" ${ui.waSelectedTemplateId === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+              ${state.templates.map(t => `<option value="${esc(t.id)}" ${ui.waSelectedTemplateId === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
             </select>
           </label>
 
@@ -1234,14 +1155,14 @@
 
           ${ui.waTargetType === 'group' ? `
             <div class="row-wrap">
-              <button id="wa-group-copy-open" class="btn btn-wa flex-1">${ico.wa} Copy & Open ${grp?.inviteLink ? 'Group Link' : 'WhatsApp'}</button>
+              <button id="wa-group-copy-open" class="btn btn-wa flex-1">${ico.wa} Copy & Open ${safeUrl(grp?.inviteLink) ? 'Group Link' : 'WhatsApp'}</button>
               <button id="wa-copy-only" class="btn btn-outline">${ico.copy} Copy</button>
             </div>
             <div class="text-xs muted">WhatsApp does not allow pre-filled group messages. This button copies the text and opens the group.</div>
           ` : ui.waTargetType === 'single' && recipients[0] ? `
             <div class="grid-3">
-              <a id="wa-single-open" href="${waUrl(recipients[0].phone, preview)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
-              <a id="sms-single-open" href="${smsUrl(recipients[0].phone, preview)}" class="btn btn-primary btn-sm">${ico.sms} SMS</a>
+              <a id="wa-single-open" href="${esc(waUrl(recipients[0].phone, preview))}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
+              <a id="sms-single-open" href="${esc(smsUrl(recipients[0].phone, preview))}" class="btn btn-primary btn-sm">${ico.sms} SMS</a>
               <button id="wa-copy-only" class="btn btn-outline btn-sm">${ico.copy} Copy</button>
             </div>
           ` : `
@@ -1265,7 +1186,7 @@
                     <div class="text-xs font-bold truncate">${esc(l.title)}</div>
                     <div class="text-xs muted truncate">${esc(l.recipient)}</div>
                   </div>
-                  <span class="text-xs muted">${esc(l.at.split(' ')[1] || l.at)}</span>
+                  <span class="text-xs muted">${esc(String(l.at || '').split(' ')[1] || l.at)}</span>
                 </div>
               `).join('')}
             </div>
@@ -1277,7 +1198,9 @@
           <button id="btn-add-group" class="btn btn-primary btn-sm">${ico.plus} Add Group</button>
         </div>
         <div class="stack-sm">
-          ${state.groups.length ? state.groups.map(g => `
+          ${state.groups.length ? state.groups.map(g => {
+            const safeInvite = safeUrl(g.inviteLink);
+            return `
             <div class="card stack-sm">
               <div class="row-between">
                 <div class="min-w-0">
@@ -1285,16 +1208,17 @@
                   <div class="text-xs muted">${esc(g.className)}${g.description ? ` · ${esc(g.description)}` : ''}</div>
                 </div>
                 <div class="row" style="gap:5px">
-                  <button data-edit-group="${g.id}" class="icon-btn" style="width:32px;height:32px">${ico.edit}</button>
-                  <button data-del-group="${g.id}" class="icon-btn" style="width:32px;height:32px;color:var(--danger);background:var(--danger-soft);border-color:transparent">${ico.trash}</button>
+                  <button data-edit-group="${esc(g.id)}" class="icon-btn" style="width:32px;height:32px" aria-label="Edit group">${ico.edit}</button>
+                  <button data-del-group="${esc(g.id)}" class="icon-btn" style="width:32px;height:32px;color:var(--danger);background:var(--danger-soft);border-color:transparent" aria-label="Delete group">${ico.trash}</button>
                 </div>
               </div>
               <div class="row-wrap">
-                <button data-msg-group="${g.id}" class="btn btn-wa-soft btn-sm">${ico.wa} Message Group</button>
-                ${g.inviteLink ? `<a href="${esc(g.inviteLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">${ico.ext} Open Link</a>` : ''}
+                <button data-msg-group="${esc(g.id)}" class="btn btn-wa-soft btn-sm">${ico.wa} Message Group</button>
+                ${safeInvite ? `<a href="${esc(safeInvite)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">${ico.ext} Open Link</a>` : ''}
               </div>
             </div>
-          `).join('') : `<div class="card empty-state">No groups saved yet.</div>`}
+          `;
+          }).join('') : `<div class="card empty-state">No groups saved yet.</div>`}
         </div>
       ` : `
         <div class="row-between">
@@ -1310,12 +1234,12 @@
                   <span class="badge badge-neutral">${esc(t.category || 'custom')}</span>
                 </div>
                 <div class="row" style="gap:5px">
-                  <button data-edit-tpl="${t.id}" class="icon-btn" style="width:32px;height:32px">${ico.edit}</button>
-                  <button data-del-tpl="${t.id}" class="icon-btn" style="width:32px;height:32px;color:var(--danger);background:var(--danger-soft);border-color:transparent">${ico.trash}</button>
+                  <button data-edit-tpl="${esc(t.id)}" class="icon-btn" style="width:32px;height:32px" aria-label="Edit template">${ico.edit}</button>
+                  <button data-del-tpl="${esc(t.id)}" class="icon-btn" style="width:32px;height:32px;color:var(--danger);background:var(--danger-soft);border-color:transparent" aria-label="Delete template">${ico.trash}</button>
                 </div>
               </div>
               <pre class="preview-box muted">${esc(t.body)}</pre>
-              <div><button data-use-tpl="${t.id}" class="btn btn-primary-soft btn-sm">Use Template</button></div>
+              <div><button data-use-tpl="${esc(t.id)}" class="btn btn-primary-soft btn-sm">Use Template</button></div>
             </div>
           `).join('')}
         </div>
@@ -1335,13 +1259,17 @@
         if (t) ui.waMessage = t.body;
         renderWhatsApp(container);
       };
-      document.getElementById('wa-message-box').oninput = (e) => {
+      const msgBox = document.getElementById('wa-message-box');
+      msgBox.oninput = (e) => {
         ui.waMessage = e.target.value;
+        const sampleAmount = ui.waTargetType === 'pending'
+          ? (getDues(sample).total || sample.monthlyFee)
+          : (getFeeSummary(sample, currentMonthStr()).balance || sample.monthlyFee);
         const nextPrev = fillTemplate(ui.waMessage, {
           student: sample.name,
           parent: sample.parentName,
           className: ui.waTargetType === 'group' && grp ? grp.className : sample.className,
-          amount: getFeeSummary(sample, currentMonthStr()).balance || sample.monthlyFee,
+          amount: sampleAmount,
           month: currentMonthStr(),
           date: todayStr()
         });
@@ -1350,8 +1278,17 @@
         const mo = document.getElementById('sms-single-open'); if (mo && recipients[0]) mo.href = smsUrl(recipients[0].phone, nextPrev);
       };
       container.querySelectorAll('[data-insert-tok]').forEach(b => b.onclick = () => {
-        ui.waMessage = (ui.waMessage || '') + b.dataset.insertTok;
+        const tok = b.dataset.insertTok;
+        const start = typeof msgBox.selectionStart === 'number' ? msgBox.selectionStart : (ui.waMessage || '').length;
+        const end = typeof msgBox.selectionEnd === 'number' ? msgBox.selectionEnd : start;
+        const cur = ui.waMessage || '';
+        ui.waMessage = cur.slice(0, start) + tok + cur.slice(end);
         renderWhatsApp(container);
+        const nextBox = document.getElementById('wa-message-box');
+        if (nextBox) {
+          nextBox.focus();
+          nextBox.setSelectionRange(start + tok.length, start + tok.length);
+        }
       });
       const cp = document.getElementById('wa-copy-only'); if (cp) cp.onclick = () => copyText(preview, 'Message copied');
       const gb = document.getElementById('wa-group-copy-open');
@@ -1359,7 +1296,7 @@
         await copyText(preview, 'Copied! Paste inside WhatsApp Group');
         addLog('Group Broadcast', grp ? grp.name : 'WhatsApp Group', 'WhatsApp');
         saveState(false);
-        window.open(grp?.inviteLink || 'https://wa.me/', '_blank', 'noopener,noreferrer');
+        window.open(safeUrl(grp?.inviteLink) || 'https://wa.me/', '_blank', 'noopener,noreferrer');
       };
       const so = document.getElementById('wa-single-open'); if (so) so.addEventListener('click', () => { addLog('Parent Message', recipients[0].name, 'WhatsApp'); saveState(false); });
       const mo = document.getElementById('sms-single-open'); if (mo) mo.addEventListener('click', () => { addLog('Parent Message', recipients[0].name, 'SMS'); saveState(false); });
@@ -1367,7 +1304,16 @@
       if (qb) qb.onclick = () => {
         const items = recipients.map(s => ({
           studentId: s.id, name: s.name, className: s.className, parentName: s.parentName, phone: s.phone,
-          text: fillTemplate(ui.waMessage, { student: s.name, parent: s.parentName, className: s.className, date: todayStr(), month: currentMonthStr(), amount: getFeeSummary(s, currentMonthStr()).balance || s.monthlyFee }),
+          text: fillTemplate(ui.waMessage, {
+            student: s.name,
+            parent: s.parentName,
+            className: s.className,
+            date: todayStr(),
+            month: currentMonthStr(),
+            amount: ui.waTargetType === 'pending'
+              ? (getDues(s).total || s.monthlyFee)
+              : (getFeeSummary(s, currentMonthStr()).balance || s.monthlyFee)
+          }),
           sent: false
         }));
         openQueueModal('Broadcast Queue', items, ui.waTargetType === 'absent' ? todayStr() : null);
@@ -1439,6 +1385,17 @@
           admissionMonth: String(fd.get('admissionMonth') || '').trim(),
           notes: fd.get('notes').trim()
         };
+        if (!data.name || !data.rollNo || !data.className) {
+          return toast('Name, Roll No, and Class are required', 'error');
+        }
+        const dup = state.students.find(x =>
+          x.id !== data.id &&
+          x.className.trim().toLowerCase() === data.className.toLowerCase() &&
+          String(x.rollNo).trim().toLowerCase() === data.rollNo.toLowerCase()
+        );
+        if (dup) {
+          return toast(`Roll #${data.rollNo} already exists in ${data.className} (${dup.name})`, 'error');
+        }
         if (s) {
           const idx = state.students.findIndex(x => x.id === s.id);
           if (idx >= 0) state.students[idx] = data;
@@ -1543,21 +1500,7 @@
     });
   }
 
-  function getDues(student) {
-    const now = currentMonthStr();
-    const paidMonths = state.fees.filter(f => f.studentId === student.id).map(f => f.month).sort();
-    const jan = `${now.slice(0, 4)}-01`;
-    const start = student.admissionMonth || (paidMonths[0] && paidMonths[0] < jan ? paidMonths[0] : jan);
-    let [y, m] = now.split('-').map(Number);
-    const months = [];
-    for (let i = 0; i < 12; i++) {
-      const key = `${y}-${String(m).padStart(2, '0')}`;
-      const balance = key >= start || (state.feeOverrides?.[student.id]?.[key] > 0) ? getFeeSummary(student, key).balance : 0;
-      if (balance > 0) months.unshift({ month: key, balance });
-      if (--m === 0) { m = 12; y--; }
-    }
-    return { months, total: months.reduce((t, x) => t + x.balance, 0) };
-  }
+  const getDues = (student) => U.getDues(state, student);
 
   function duesLines(d) {
     return d.months.map(x => `- ${formatMonthNice(x.month)}: ${formatMoney(x.balance, state.settings.currency)}`).join('\n');
@@ -1589,7 +1532,7 @@
 
   function receiptText(student, last) {
     const i = receiptInfo(student, last);
-    return `Dear ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPrevious Arrears: ${money(i.previous)}\nCurrent Month Fee: ${money(i.current)}\nTotal Payable: ${money(i.total)}\nAmount Received: ${money(i.paid)}\nBalance: ${money(i.remaining)}\n${i.paid > i.total ? `Advance: ${money(i.paid - i.total)}\n` : ''}Shukriya,\n${state.settings.schoolName}`;
+    return `Dear ${student.parentName},\n${student.name} (${student.className})\nReceipt No: ${receiptNo(last)} (${last?.date || todayStr()})\nPrevious Arrears: ${money(i.previous)}\nCurrent Month Fee: ${money(i.current)}\nTotal Payable: ${money(i.total)}\nAmount Received: ${money(i.paid)}\nBalance: ${money(i.remaining)}\n${i.paid > i.total ? `Advance: ${money(i.paid - i.total)}\n` : ''}Thank you,\n${state.settings.schoolName}`;
   }
 
   function payFee(student, month, amount, info) {
@@ -1598,7 +1541,7 @@
     const extra = month > now ? getFeeSummary(student, month).balance : 0;
     const current = (before.months.find(x => x.month === now)?.balance || 0) + extra;
     const snap = { previous: before.total + extra - current, current };
-    const due = before.months;
+    const due = [...before.months];
     if (!due.some(x => x.month === month)) due.push({ month, balance: getFeeSummary(student, month).balance });
     due.sort((a, b) => a.month.localeCompare(b.month));
     const parts = [];
@@ -1610,7 +1553,7 @@
     let [y, m] = (month > now ? month : now).split('-').map(Number);
     for (let i = 0; i < 24 && left > 0; i++) {
       if (++m > 12) { m = 1; y++; }
-      const key = `${y}-${String(m).padStart(2, '0')}`;
+      const key = `${y}-${pad(m)}`;
       const take = Math.min(left, getFeeSummary(student, key).balance);
       if (take > 0) { parts.push({ month: key, amount: take }); left -= take; }
     }
@@ -1628,13 +1571,21 @@
     const bc = fs.status === 'Paid' ? 'badge-success' : fs.status === 'Partial' ? 'badge-warning' : fs.status === 'Waived' || fs.status === 'N/A' ? 'badge-neutral' : 'badge-danger';
     const remMsg = reminderText(s);
 
+    const commitPayment = (rno, amt, payload) => {
+      payFee(s, month, amt, payload);
+      saveState();
+      toast('Payment saved!', 'success');
+      render();
+      openReceiptModal(s.id, month, rno);
+    };
+
     openModal(`
       <div class="modal-head">
         <div class="min-w-0">
           <h3 class="h3 truncate">${esc(s.name)} — ${esc(formatMonthNice(month))}</h3>
           <div class="text-xs muted">${esc(s.className)} · Roll #${esc(s.rollNo)}</div>
         </div>
-        <button data-close class="icon-btn" style="width:32px;height:32px">${ico.close}</button>
+        <button data-close class="icon-btn" style="width:32px;height:32px" aria-label="Close">${ico.close}</button>
       </div>
       <div class="modal-body">
         <div class="sub-row">
@@ -1649,10 +1600,10 @@
         <!-- Add Payment Form -->
         <div class="text-xs font-bold">Total outstanding: ${esc(money(getDues(s).total))}</div>
         <form id="fee-form" class="stack-sm">
-          <label class="field"><span class="field-label">Receipt No *</span><input required class="input" name="receiptNo" /></label>
+          <label class="field"><span class="field-label">Receipt No *</span><input required class="input" name="receiptNo" placeholder="e.g. 1002" /></label>
           <div class="h3" style="font-size:13px">Add Payment (${esc(formatMonthNice(month))})</div>
           <div class="grid-2">
-            <label class="field"><span class="field-label">Amount (${esc(state.settings.currency)}) *</span><input required class="input" type="number" min="1" name="amount" value="${fs.balance > 0 ? fs.balance : (fs.total || s.monthlyFee)}" /></label>
+            <label class="field"><span class="field-label">Amount (${esc(state.settings.currency)}) *</span><input required class="input" type="number" min="1" step="1" name="amount" value="${fs.balance > 0 ? fs.balance : (fs.total || s.monthlyFee)}" /></label>
             <label class="field"><span class="field-label">Date *</span><input required class="input" type="date" name="date" value="${todayStr()}" /></label>
           </div>
           <div class="grid-2">
@@ -1675,10 +1626,10 @@
               ${fs.payments.map(p => `
                 <div class="row-between" style="padding:6px 0">
                   <div class="min-w-0">
-                    <div class="text-xs font-bold">${esc(formatMoney(p.amount, state.settings.currency))} · ${esc(p.method)}</div>
+                    <div class="text-xs font-bold">${esc(formatMoney(p.amount, state.settings.currency))} · ${esc(p.method)}${p.receiptNo ? ` · #${esc(p.receiptNo)}` : ''}</div>
                     <div class="text-xs muted truncate">${esc(p.date)}${p.note ? ` · ${esc(p.note)}` : ''}</div>
                   </div>
-                  <button type="button" data-del-pay="${p.id}" class="icon-btn" style="width:30px;height:30px;color:var(--danger);background:var(--danger-soft);border-color:transparent" title="Delete payment">${ico.trash}</button>
+                  <button type="button" data-del-pay="${esc(p.id)}" class="icon-btn" style="width:30px;height:30px;color:var(--danger);background:var(--danger-soft);border-color:transparent" title="Delete payment" aria-label="Delete payment">${ico.trash}</button>
                 </div>
               `).join('')}
             </div>
@@ -1687,14 +1638,14 @@
 
         <!-- Quick Actions -->
         <div class="grid-3 sep-top">
-          ${fs.paid > 0 ? `<button type="button" id="fm-receipt" class="btn btn-wa-soft btn-sm">${ico.receipt} Receipt</button>` : `<a href="${waUrl(s.phone, remMsg)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa-soft btn-sm">${ico.wa} Remind</a>`}
-          <a href="${smsUrl(s.phone, remMsg)}" class="btn btn-primary-soft btn-sm">${ico.sms} SMS</a>
+          ${fs.paid > 0 ? `<button type="button" id="fm-receipt" class="btn btn-wa-soft btn-sm">${ico.receipt} Receipt</button>` : `<a href="${esc(waUrl(s.phone, remMsg))}" target="_blank" rel="noopener noreferrer" class="btn btn-wa-soft btn-sm">${ico.wa} Remind</a>`}
+          <a href="${esc(smsUrl(s.phone, remMsg))}" class="btn btn-primary-soft btn-sm">${ico.sms} SMS</a>
           <button type="button" id="fm-waive" class="btn btn-outline btn-sm">${fs.isWaived ? 'Restore Fee' : 'Waive (Off)'}</button>
         </div>
 
         <!-- Custom Fee Override for this Month -->
         <div class="stack-sm sep-top">
-          <div class="text-xs font-bold muted">Is Mahine Ki Alag Fee (Optional — Exam fee / Discount)</div>
+          <div class="text-xs font-bold muted">Custom Fee for This Month (Optional — Exam fee / Discount)</div>
           <div class="row">
             <input id="fm-override-val" class="input flex-1" type="number" min="0" value="${fs.overridden ? fs.total : s.monthlyFee}" />
             <button type="button" id="fm-override-save" class="btn btn-outline btn-sm">Set Fee</button>
@@ -1709,31 +1660,47 @@
       root.querySelector('#fee-form').onsubmit = (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        const rno = String(fd.get('receiptNo')).trim();
-        if (!rno) return toast('Enter a receipt number');
-        if (state.fees.some(f => String(f.receiptNo) === rno)) return toast('This receipt number already exists');
-        const amt = Math.max(1, Number(fd.get('amount')) || 0);
-        const wajib = getDues(s).total + (month > currentMonthStr() ? getFeeSummary(s, month).balance : 0);
-        if (amt > wajib && !confirm(`Payable is ${money(wajib)}, but you entered ${money(amt)}. ${money(amt - wajib)} will be recorded as advance. Continue?`)) return;
-        payFee(s, month, amt, {
+        const rno = String(fd.get('receiptNo') || '').trim();
+        if (!rno) return toast('Enter a receipt number', 'error');
+        if (state.fees.some(f => String(f.receiptNo || '').trim().toLowerCase() === rno.toLowerCase())) {
+          return toast('This receipt number already exists', 'error');
+        }
+        const amt = Number(fd.get('amount'));
+        if (!Number.isFinite(amt) || amt <= 0) return toast('Enter a valid positive amount', 'error');
+        const payload = {
           receiptNo: rno,
           date: fd.get('date') || todayStr(),
           method: fd.get('method'),
-          note: fd.get('note').trim()
-        });
-        saveState();
-        toast('Payment saved!', 'success');
-        render();
-        openReceiptModal(s.id, month, rno);
+          note: String(fd.get('note') || '').trim()
+        };
+        const dueTotal = getDues(s).total + (month > currentMonthStr() ? getFeeSummary(s, month).balance : 0);
+        if (amt > dueTotal) {
+          openConfirmModal(
+            'Record Advance Payment?',
+            `Payable is ${money(dueTotal)}, but you entered ${money(amt)}. ${money(amt - dueTotal)} will be recorded as advance.`,
+            () => commitPayment(rno, amt, payload)
+          );
+          return;
+        }
+        commitPayment(rno, amt, payload);
       };
       root.querySelectorAll('[data-del-pay]').forEach(btn => {
         btn.onclick = () => {
           const pid = btn.dataset.delPay;
-          state.fees = state.fees.filter(f => f.id !== pid);
-          saveState();
-          toast('Payment removed');
-          render();
-          openFeeModal(s.id, month, onBack);
+          const target = state.fees.find(f => f.id === pid);
+          const siblings = target?.receiptNo
+            ? state.fees.filter(f => f.studentId === s.id && f.receiptNo === target.receiptNo)
+            : [];
+          const msg = siblings.length > 1
+            ? `This entry is part of split receipt #${target.receiptNo} (${siblings.length} months). Only this month's allocation will be removed.`
+            : 'This payment entry will be removed from the fee record.';
+          openConfirmModal('Delete payment?', msg, () => {
+            state.fees = state.fees.filter(f => f.id !== pid);
+            saveState();
+            toast('Payment removed');
+            render();
+            openFeeModal(s.id, month, onBack);
+          });
         };
       });
       const rcp = root.querySelector('#fm-receipt');
@@ -1771,14 +1738,13 @@
     if (!s) return;
     const payments = state.fees.filter(f => f.studentId === s.id && f.month === month);
     const fs = getFeeSummary(s, month);
-    const lastDate = payments[payments.length - 1]?.date || todayStr();
     const last = (rno && state.fees.find(f => f.studentId === s.id && f.receiptNo === rno)) || payments[payments.length - 1];
     const info = receiptInfo(s, last);
     const waMsg = receiptText(s, last);
     openModal(`
       <div class="modal-head no-print">
         <h3 class="h3">Fee Receipt</h3>
-        <button data-close class="icon-btn" style="width:32px;height:32px">${ico.close}</button>
+        <button data-close class="icon-btn" style="width:32px;height:32px" aria-label="Close">${ico.close}</button>
       </div>
       <div class="modal-body">
         <div class="receipt-box">
@@ -1799,17 +1765,20 @@
           ${info.paid > info.total ? `<div class="row-between"><span class="muted">Advance</span><strong class="text-success">${esc(money(info.paid - info.total))}</strong></div>` : ''}
           <div class="sep-top stack-sm" style="gap:4px"><div class="text-xs muted">Payment allocation:</div>${info.parts.map(p => `<div class="row-between text-xs muted"><span>${esc(formatMonthNice(p.month))} · ${esc(p.method)}</span><span>${esc(money(p.amount))}</span></div>`).join('')}</div>
         </div>
-        <div class="grid-3 no-print">
-          <a href="${waUrl(s.phone, waMsg)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
-          <a href="${smsUrl(s.phone, waMsg)}" class="btn btn-primary btn-sm">${ico.sms} SMS</a>
-          <button id="rcp-copy" class="btn btn-outline btn-sm">${ico.copy} Copy</button>
-          <button id="rcp-print" class="btn btn-outline btn-sm">Print</button>
+        <div class="grid-2 no-print">
+          <a href="${esc(waUrl(s.phone, waMsg))}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
+          <a href="${esc(smsUrl(s.phone, waMsg))}" class="btn btn-primary btn-sm">${ico.sms} SMS</a>
+          <button type="button" id="rcp-copy" class="btn btn-outline btn-sm">${ico.copy} Copy</button>
+          <button type="button" id="rcp-print" class="btn btn-outline btn-sm">Print</button>
         </div>
       </div>
     `, (root) => {
       root.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
       root.querySelector('#rcp-copy').onclick = () => copyText(waMsg, 'Receipt copied');
-      root.querySelector('#rcp-print').onclick = () => window.print();
+      root.querySelector('#rcp-print').onclick = () => {
+        document.getElementById('hisab-print')?.remove();
+        window.print();
+      };
     });
   }
 
@@ -1824,8 +1793,9 @@
     })), dateStr);
   }
 
-  function openFeeReminderQueue() {
-    const items = state.students.map(st => ({ st, d: getDues(st) })).filter(x => x.d.total > 0)
+  function openFeeReminderQueue(onlyStudents = null) {
+    const pool = Array.isArray(onlyStudents) && onlyStudents.length ? onlyStudents : state.students;
+    const items = pool.map(st => ({ st, d: getDues(st) })).filter(x => x.d.total > 0)
       .sort((a, b) => b.d.months.length - a.d.months.length)
       .map(({ st }) => ({ studentId: st.id, name: st.name, className: st.className, parentName: st.parentName, phone: st.phone, text: reminderText(st), sent: false }));
     if (!items.length) return toast('No pending fees!');
@@ -1840,7 +1810,7 @@
       openModal(`
         <div class="modal-head">
           <div><h3 class="h3">${esc(title)}</h3><div class="text-xs muted">${done} / ${items.length} done</div></div>
-          <button data-close class="icon-btn" style="width:32px;height:32px">${ico.close}</button>
+          <button data-close class="icon-btn" style="width:32px;height:32px" aria-label="Close">${ico.close}</button>
         </div>
         <div class="modal-body">
           <div class="progress"><div style="width:${(done / items.length) * 100}%; background:var(--success)"></div></div>
@@ -1853,14 +1823,14 @@
           </div>
           <pre class="preview-box">${esc(cur.text)}</pre>
           <div class="grid-3">
-            <a id="q-wa" href="${waUrl(cur.phone, cur.text)}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
-            <a id="q-sms" href="${smsUrl(cur.phone, cur.text)}" class="btn btn-primary btn-sm">${ico.sms} SMS</a>
-            <button id="q-copy" class="btn btn-outline btn-sm">${ico.copy} Copy</button>
+            <a id="q-wa" href="${esc(waUrl(cur.phone, cur.text))}" target="_blank" rel="noopener noreferrer" class="btn btn-wa btn-sm">${ico.wa} WhatsApp</a>
+            <a id="q-sms" href="${esc(smsUrl(cur.phone, cur.text))}" class="btn btn-primary btn-sm">${ico.sms} SMS</a>
+            <button type="button" id="q-copy" class="btn btn-outline btn-sm">${ico.copy} Copy</button>
           </div>
           <div class="row-between sep-top">
-            <button id="q-prev" class="btn btn-outline btn-sm" ${idx === 0 ? 'disabled' : ''}>Prev</button>
-            <button id="q-mark" class="btn btn-primary-soft btn-sm">${cur.sent ? 'Sent ✓' : 'Mark Sent & Next'}</button>
-            <button id="q-next" class="btn btn-outline btn-sm" ${idx >= items.length - 1 ? 'disabled' : ''}>Next</button>
+            <button type="button" id="q-prev" class="btn btn-outline btn-sm" ${idx === 0 ? 'disabled' : ''}>Prev</button>
+            <button type="button" id="q-mark" class="btn btn-primary-soft btn-sm">${cur.sent ? 'Sent ✓' : 'Mark Sent & Next'}</button>
+            <button type="button" id="q-next" class="btn btn-outline btn-sm" ${idx >= items.length - 1 ? 'disabled' : ''}>Next</button>
           </div>
         </div>
       `, (root) => {
@@ -1888,7 +1858,7 @@
     openModal(`
       <div class="modal-head">
         <h3 class="h3">${g ? 'Edit Group' : 'Add WhatsApp Group'}</h3>
-        <button data-close class="icon-btn" style="width:32px;height:32px">${ico.close}</button>
+        <button data-close class="icon-btn" style="width:32px;height:32px" aria-label="Close">${ico.close}</button>
       </div>
       <form id="group-form" class="modal-body">
         <label class="field"><span class="field-label">Group Name *</span><input required class="input" name="name" value="${esc(g?.name || '')}" /></label>
@@ -1902,7 +1872,13 @@
       root.querySelector('#group-form').onsubmit = (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        const data = { id: g?.id || uid('g'), name: fd.get('name').trim(), className: fd.get('className').trim() || 'All Classes', inviteLink: fd.get('inviteLink').trim(), description: fd.get('description').trim() };
+        const rawLink = fd.get('inviteLink').trim();
+        const cleanLink = rawLink ? safeUrl(rawLink) : '';
+        if (rawLink && !cleanLink) {
+          toast('Invite link must start with https:// or http://', 'error');
+          return;
+        }
+        const data = { id: g?.id || uid('g'), name: fd.get('name').trim(), className: fd.get('className').trim() || 'All Classes', inviteLink: cleanLink, description: fd.get('description').trim() };
         if (g) { const i = state.groups.findIndex(x => x.id === g.id); if (i >= 0) state.groups[i] = data; } else state.groups.push(data);
         saveState(); toast('Group saved', 'success'); closeModal(); render();
       };
@@ -1986,7 +1962,7 @@
               <button id="fb-logout" class="btn btn-danger-soft btn-sm">Sign Out</button>
             </div>
           ` : `
-            <textarea id="fb-config-input" class="textarea" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' style="font-family:monospace;font-size:12px">${esc(cfgStr || JSON.stringify({ apiKey: "AIzaSyANRMMbA7CS5iUtGAHFDBaI3PHaisO-KMY", authDomain: "alsuffa-school.firebaseapp.com", projectId: "alsuffa-school", storageBucket: "alsuffa-school.firebasestorage.app", messagingSenderId: "993231463996", appId: "1:993231463996:web:2f524369b4a0ffcd864539" }))}</textarea>
+            <textarea id="fb-config-input" class="textarea" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' style="font-family:monospace;font-size:12px">${esc(cfgStr || JSON.stringify(store.getDefaultConfig()))}</textarea>
             <div class="grid-2">
               <input id="fb-email" class="input" type="email" placeholder="School email" />
               <input id="fb-pass" class="input" type="password" placeholder="Password (6+ chars)" />
@@ -2029,14 +2005,7 @@
     `, (root) => {
       root.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
 
-      const parseCfg = () => {
-        const raw = root.querySelector('#fb-config-input')?.value?.trim() || '';
-        if (!raw) throw new Error('Paste Firebase config JSON first');
-        // Allow JS object literal OR strict JSON
-        const parsed = JSON.parse(raw);
-        if (!parsed.apiKey || !parsed.projectId) throw new Error('Config needs apiKey and projectId');
-        return parsed;
-      };
+      const parseCfg = () => parseFirebaseConfig(root.querySelector('#fb-config-input')?.value);
 
       const doAuth = async (isSignUp) => {
         try {
@@ -2074,19 +2043,27 @@
       const pushBtn = root.querySelector('#fb-push');
       if (pushBtn) pushBtn.onclick = async () => {
         const r = await store.pushToCloud(state);
-        if (r.ok) { meta.lastSyncedAt = Date.now(); meta.changesSinceBackup = 0; await store.saveMeta(meta); toast('Cloud backup updated!', 'success'); closeModal(); render(); }
-        else toast(r.reason || 'Push failed', 'error');
+        if (r.ok) {
+          if (r.updatedAt) {
+            state.updatedAt = r.updatedAt;
+            await store.saveLocalState(state, true);
+          }
+          meta.lastSyncedAt = Date.now();
+          meta.changesSinceBackup = 0;
+          await store.saveMeta(meta);
+          toast('Cloud backup updated!', 'success');
+          closeModal();
+          render();
+        } else {
+          toast(r.reason || 'Push failed', 'error');
+        }
       };
       const pullBtn = root.querySelector('#fb-pull');
       if (pullBtn) pullBtn.onclick = async () => {
         try {
           const remote = await store.pullFromCloud();
           if (!remote) return toast('No cloud data found yet');
-          state = normalizeState(remote);
-          await store.saveLocalState(state);
-          applyTheme();
-          toast('Restored from cloud!', 'success');
-          closeModal(); render();
+          openConflictModal(remote);
         } catch (e) { toast(e.message, 'error'); }
       };
       const loBtn = root.querySelector('#fb-logout');
@@ -2098,6 +2075,7 @@
         await store.saveMeta(meta);
         toast('Full JSON backup saved!', 'success');
         updateChrome();
+        openCloudModal();
       };
       root.querySelector('#bk-restore').onchange = (e) => {
         const f = e.target.files?.[0]; if (!f) return;
@@ -2122,10 +2100,10 @@
         toast('Downloaded students.csv', 'success');
       };
       root.querySelector('#bk-fees').onclick = () => {
-        const lines = [['Date', 'Month', 'Student', 'Class', 'Amount', 'Method', 'Note'].join(',')];
+        const lines = [['Date', 'Month', 'ReceiptNo', 'Student', 'Class', 'Amount', 'Method', 'Note'].join(',')];
         state.fees.forEach(f => {
           const s = state.students.find(x => x.id === f.studentId);
-          lines.push([f.date, f.month, s?.name || '', s?.className || '', f.amount, f.method, f.note].map(csvCell).join(','));
+          lines.push([f.date, f.month, f.receiptNo || '', s?.name || '', s?.className || '', f.amount, f.method, f.note].map(csvCell).join(','));
         });
         downloadFile('fees.csv', lines.join('\n'), 'text/csv;charset=utf-8');
         toast('Downloaded fees.csv', 'success');
@@ -2167,7 +2145,7 @@
     `, (root) => {
       root.querySelector('#cf-cloud').onclick = async () => {
         state = normalizeState(remote);
-        await store.saveLocalState(state);
+        await store.saveLocalState(state, true);
         applyTheme();
         toast('Cloud data loaded!', 'success');
         closeModal(); render();
@@ -2232,13 +2210,30 @@
         render();
       };
       root.querySelector('#st-open-cloud').onclick = () => openCloudModal();
-      root.querySelector('#btn-clear-all').onclick = () => openConfirmModal('Start Fresh (Empty)?', 'All demo/school records will be cleared. Make sure you downloaded a backup if needed.', () => {
-        state.isDemo = false; state.students = []; state.attendance = {}; state.absentAlertsSent = {}; state.fees = []; state.messageLogs = [];
-        saveState(); toast('Ready for your school data!', 'success'); closeModal(); render();
+      root.querySelector('#btn-clear-all').onclick = () => openConfirmModal('Start Fresh (Empty)?', 'All student, attendance, fee, and account records will be cleared (your login accounts will stay). Make sure you downloaded a backup first.', () => {
+        state.isDemo = false;
+        state.students = [];
+        state.attendance = {};
+        state.absentAlertsSent = {};
+        state.fees = [];
+        state.feeOverrides = {};
+        state.cash = [];
+        state.messageLogs = [];
+        saveState();
+        toast('Ready for your school data!', 'success');
+        closeModal();
+        render();
       });
-      root.querySelector('#btn-load-demo').onclick = () => {
-        state = buildDemoState(); saveState(false); applyTheme(); toast('Demo data loaded'); closeModal(); render();
-      };
+      root.querySelector('#btn-load-demo').onclick = () => openConfirmModal('Load Demo Data?', 'Current school records will be replaced with sample demo data (your login accounts will stay).', () => {
+        const savedAuth = state.auth;
+        state = buildDemoState();
+        if (savedAuth) state.auth = savedAuth;
+        saveState(false);
+        applyTheme();
+        toast('Demo data loaded');
+        closeModal();
+        render();
+      });
     });
   }
 
@@ -2264,15 +2259,34 @@
 
   async function boot() {
     // Wire nav
-    document.querySelectorAll('.nav-btn').forEach(btn => btn.onclick = () => switchTab(btn.dataset.tab));
+    document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => btn.onclick = () => switchTab(btn.dataset.tab));
+    const acctNavBtn = document.getElementById('btn-nav-accounts');
+    if (acctNavBtn) acctNavBtn.onclick = () => openHisab();
     document.getElementById('btn-open-settings').onclick = openSettingsModal;
     document.getElementById('btn-sync-status').onclick = openCloudModal;
     document.getElementById('btn-header-alerts').onclick = () => openAbsentQueue(todayStr(), 'All');
 
+    // Sync tab state with browser Back/Forward
+    window.addEventListener('hashchange', () => {
+      const h = location.hash.slice(1);
+      if (['home', 'students', 'attendance', 'fees', 'whatsapp'].includes(h) && h !== ui.tab) {
+        ui.tab = h;
+        render();
+      }
+    });
+
+    // Allow Escape key to close active modal
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const root = document.getElementById('modal-root');
+        if (root && !root.classList.contains('hidden')) closeModal();
+      }
+    });
+
     // Load durable state from IndexedDB
     const [saved, savedMeta] = await Promise.all([store.loadLocalState(), store.loadMeta()]);
     if (saved) state = normalizeState(saved);
-    const fresh = normalizeState({}).templates || [];
+    const fresh = defaultTemplates();
     state.templates = (state.templates || []).map(t => (/Baraye|Itela|wasool|Tashreef/.test(t.body) && fresh.find(f => f.id === t.id)) || t);
     if (state.settings.schoolName === 'Al-Noor Public School') state.settings.schoolName = 'Al-Suffah International Public School';
     if (savedMeta) meta = { ...meta, ...savedMeta };
@@ -2287,7 +2301,7 @@
 
     // Online/offline listeners
     window.addEventListener('online', () => {
-      if (meta.firebaseConfig && store.getStatus().uid) {
+      if (meta.firebaseConfig && store.getStatus().uid && !state.isDemo) {
         store.pushToCloud(state).then(() => updateChrome());
       }
     });
@@ -2300,101 +2314,84 @@
       if (ui.tab === 'home') render();
     });
 
-    // Register Service Worker for offline forever usage
+    // Register Service Worker for offline usage
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
     // Init Firebase cloud sync
-    {
-      store.initCloud(meta, (remote) => {
-        if (!remote || !Array.isArray(remote.students)) return;
-        const remoteTs = Number(remote.updatedAt) || 0;
-        const localTs = Number(state.updatedAt) || 0;
-        if (remoteTs > localTs + 2000 || (state.isDemo && !remote.isDemo)) {
-          state = normalizeState(remote);
-          store.saveLocalState(state);
-          applyTheme();
-          render();
-          toast('Synced latest data from cloud', 'success');
-        }
-      });
-    }
+    store.initCloud(meta, async (remote) => {
+      if (!remote || !Array.isArray(remote.students)) return;
+      const remoteTs = Number(remote.updatedAt) || 0;
+      const localTs = Number(state.updatedAt) || 0;
+      if (remoteTs > localTs + 2000 || (state.isDemo && !remote.isDemo)) {
+        state = normalizeState(remote);
+        await store.saveLocalState(state, true);
+        applyTheme();
+        render();
+        toast('Synced latest data from cloud', 'success');
+      }
+    });
   }
 
-  /* ---------- Hisaab: income / expenditure ---------- */
-  function hisabData(month) {
-    const sum = (list, key = 'amount') => list.reduce((t, x) => t + (Number(x[key]) || 0), 0);
-    const cash = state.cash || [];
-    const rows = new Map();
-    state.fees.filter(f => (f.date || '').startsWith(month)).forEach(f => {
-      const k = `${f.date}|${f.receiptNo || f.id}|${f.studentId}`;
-      const r = rows.get(k) || { date: f.date, receiptNo: String(f.receiptNo || '-'), name: state.students.find(s => s.id === f.studentId)?.name || '(deleted)', amount: 0 };
-      r.amount += Number(f.amount) || 0;
-      rows.set(k, r);
-    });
-    const receipts = [...rows.values()].sort((a, b) => a.date.localeCompare(b.date) || a.receiptNo.localeCompare(b.receiptNo, undefined, { numeric: true }));
-    const inMonth = cash.filter(c => c.date.startsWith(month)).sort((a, b) => a.date.localeCompare(b.date));
-    const before = d => (d || '') < `${month}-01`;
-    const opening = sum(state.fees.filter(f => before(f.date))) + sum(cash.filter(c => before(c.date) && c.type === 'income')) - sum(cash.filter(c => before(c.date) && c.type === 'expense'));
-    const fee = sum(receipts);
-    const other = sum(inMonth.filter(c => c.type === 'income'));
-    const expense = sum(inMonth.filter(c => c.type === 'expense'));
-    let expected = 0, forMonth = 0, pending = 0, old = 0;
-    state.students.forEach(s => {
-      const f = getFeeSummary(s, month);
-      expected += f.total; forMonth += f.paid; pending += f.balance;
-      old += sum(getDues(s).months.filter(x => x.month < month), 'balance');
-    });
-    return { receipts, inMonth, opening, fee, other, expense, closing: opening + fee + other - expense, expected, forMonth, pending, old };
-  }
+  /* ---------- Accounts: income / expenditure & fee register ---------- */
+  const hisabData = (month) => U.hisabData(state, month);
+  const registerRows = (month) => U.registerRows(state, month);
 
   function hisabTable(d, canDelete) {
     const list = [
       ...d.receipts.map(r => ({ date: r.date, no: r.receiptNo, detail: r.name, income: r.amount })),
-      ...d.inMonth.map(c => ({ date: c.date, detail: c.detail, id: c.id, [c.type === 'income' ? 'income' : 'expense']: c.amount }))
+      ...d.inMonth.map(c => ({ date: c.date || '', detail: c.detail, id: c.id, [c.type === 'income' ? 'income' : 'expense']: c.amount }))
     ].sort((a, b) => a.date.localeCompare(b.date));
-    const cell = (v, right) => `<td style="border:1px solid #888;padding:3px 4px;${right ? 'text-align:right;white-space:nowrap' : ''}">${v}</td>`;
-    const num = n => n ? esc(Number(n).toLocaleString('en-US')) : '';
-    const rows = list.map(x => `<tr>${cell(esc(x.date.slice(8) + '/' + x.date.slice(5, 7)))}${cell(esc(x.no || ''))}${cell(esc(x.detail) + (canDelete && x.id ? ` <button type="button" class="btn btn-outline btn-sm" data-h-del="${esc(x.id)}">✕</button>` : ''))}${cell(num(x.income), true)}${cell(num(x.expense), true)}</tr>`).join('');
-    return `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${['Date', 'Receipt No', 'Name / Description', 'Income', 'Expense'].map(h => cell(`<b>${h}</b>`)).join('')}</tr>${rows}<tr>${cell('')}${cell('')}${cell('<b>Total</b>')}${cell(`<b>${num(d.fee + d.other) || 0}</b>`, true)}${cell(`<b>${num(d.expense) || 0}</b>`, true)}</tr></table>`;
-  }
-
-  function registerRows(month) {
-    const sum = list => list.reduce((t, f) => t + (Number(f.amount) || 0), 0);
-    return state.students.filter(s => !s.admissionMonth || s.admissionMonth <= month).map(s => {
-      const pays = state.fees.filter(f => f.studentId === s.id);
-      const first = pays.map(f => f.month).sort()[0];
-      const jan = `${month.slice(0, 4)}-01`;
-      let [y, m] = (s.admissionMonth || (first && first < jan ? first : jan)).split('-').map(Number);
-      let expected = 0;
-      for (let key = `${y}-${String(m).padStart(2, '0')}`; key < month; key = `${y}-${String(m).padStart(2, '0')}`) {
-        expected += getMonthExpectedFee(s, key);
-        if (++m > 12) { m = 1; y++; }
-      }
-      const dues = expected - sum(pays.filter(f => (f.date || '') < `${month}-01`));
-      const current = getMonthExpectedFee(s, month);
-      const now = pays.filter(f => (f.date || '').startsWith(month));
-      const uniq = list => [...new Set(list.filter(Boolean))].join(', ');
-      return { id: s.id, name: s.name, cls: s.className, dues, current, total: dues + current, paid: sum(now),
-        date: uniq(now.map(f => `${f.date.slice(8)}/${f.date.slice(5, 7)}`)), receipt: uniq(now.map(f => f.receiptNo)), remaining: dues + current - sum(now) };
-    });
+    const num = n => (n ? esc(Number(n).toLocaleString('en-US')) : '');
+    const rows = list.map(x => {
+      const dateLbl = x.date.length >= 10 ? `${x.date.slice(8, 10)}/${x.date.slice(5, 7)}` : x.date;
+      const delBtn = canDelete && x.id
+        ? ` <button type="button" class="btn btn-danger-soft btn-sm" style="padding:2px 6px" data-h-del="${esc(x.id)}" aria-label="Delete entry">${ico.trash}</button>`
+        : '';
+      return `<tr><td>${esc(dateLbl)}</td><td>${esc(x.no || '')}</td><td>${esc(x.detail)}${delBtn}</td><td class="num">${num(x.income)}</td><td class="num">${num(x.expense)}</td></tr>`;
+    }).join('');
+    return `
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Date</th><th>Receipt No</th><th>Name / Description</th><th style="text-align:right">Income</th><th style="text-align:right">Expense</th></tr></thead>
+          <tbody>${rows}</tbody>
+          <tfoot><tr><td></td><td></td><td><strong>Total</strong></td><td class="num"><strong>${num(d.fee + d.other) || 0}</strong></td><td class="num"><strong>${num(d.expense) || 0}</strong></td></tr></tfoot>
+        </table>
+      </div>`;
   }
 
   function feeTable(month) {
     const rows = registerRows(month);
-    const n = v => Number(v).toLocaleString('en-US');
-    const cell = v => `<td style="border:1px solid #888;padding:3px 5px;white-space:nowrap">${v}</td>`;
-    const tr = (cols, id) => `<tr${id ? ` data-reg="${esc(id)}"` : ''}>${cols.map(cell).join('')}</tr>`;
+    const n = v => esc(Number(v).toLocaleString('en-US'));
     const t = k => n(rows.reduce((x, r) => x + r[k], 0));
-    return `<div style="overflow-x:auto;flex-shrink:0"><table style="border-collapse:collapse;font-size:12px;width:100%">${tr(['Name', 'Class', 'Dues', 'Current Fee', 'Total', 'Received', 'Received Date', 'Receipt No', 'Remaining'].map(h => `<b>${h}</b>`))}${rows.map(r => tr([esc(r.name), esc(r.cls), n(r.dues), n(r.current), n(r.total), n(r.paid), r.date, esc(r.receipt), n(r.remaining)], r.id)).join('')}${tr(['<b>Total</b>', '', t('dues'), t('current'), t('total'), t('paid'), '', '', t('remaining')])}</table></div>`;
+    const body = rows.map(r => `
+      <tr data-reg="${esc(r.id)}">
+        <td>${esc(r.name)}</td>
+        <td>${esc(r.cls)}</td>
+        <td class="num">${n(r.dues)}</td>
+        <td class="num">${n(r.current)}</td>
+        <td class="num">${n(r.total)}</td>
+        <td class="num">${n(r.paid)}</td>
+        <td>${esc(r.date)}</td>
+        <td>${esc(r.receipt)}</td>
+        <td class="num">${n(r.remaining)}</td>
+      </tr>`).join('');
+    return `
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Name</th><th>Class</th><th style="text-align:right">Dues</th><th style="text-align:right">Current Fee</th><th style="text-align:right">Total</th><th style="text-align:right">Received</th><th>Received Date</th><th>Receipt No</th><th style="text-align:right">Remaining</th></tr></thead>
+          <tbody>${body}</tbody>
+          <tfoot><tr><td><strong>Total</strong></td><td></td><td class="num"><strong>${t('dues')}</strong></td><td class="num"><strong>${t('current')}</strong></td><td class="num"><strong>${t('total')}</strong></td><td class="num"><strong>${t('paid')}</strong></td><td></td><td></td><td class="num"><strong>${t('remaining')}</strong></td></tr></tfoot>
+        </table>
+      </div>`;
   }
 
   function printHisab(month, d, lines) {
     document.getElementById('hisab-print')?.remove();
     const box = document.createElement('div');
     box.id = 'hisab-print';
-    box.innerHTML = `<style>#hisab-print{display:none}@media print{@page{size:A4 landscape}body>*:not(#hisab-print){display:none!important}body{background:#fff!important}#hisab-print{display:block;color:#000;background:#fff;padding:8px;font-family:sans-serif}}</style>
+    box.innerHTML = `<style>#hisab-print{display:none}@media print{@page{size:A4 landscape}body>*:not(#hisab-print){display:none!important}body{background:#fff!important}#hisab-print{display:block;color:#000;background:#fff;padding:8px;font-family:sans-serif}#hisab-print .data-table-wrap{overflow:visible;border:none}#hisab-print .data-table th,#hisab-print .data-table td{border:1px solid #888;color:#000;background:#fff}}</style>
       <h2 style="text-align:center;margin:0">${esc(state.settings.schoolName)}</h2>
       <p style="text-align:center">Income and Expenditure Report: ${esc(formatMonthNice(month))}</p>
       <h3>Fee Register</h3>
@@ -2405,7 +2402,13 @@
       <table style="width:100%;font-size:12px">${lines.map(([a, b]) => `<tr><td>${esc(a)}</td><td style="text-align:right"><b>${esc(money(b))}</b></td></tr>`).join('')}</table>
       <p style="margin-top:40px">Signature: ____________________</p>`;
     document.body.appendChild(box);
+    const cleanup = () => {
+      box.remove();
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
     window.print();
+    setTimeout(cleanup, 1500);
   }
 
   function openHisab(month = currentMonthStr()) {
@@ -2414,62 +2417,76 @@
     const t = k => reg.reduce((n, r) => n + r[k], 0);
     const lines = [
       ['Total Arrears', t('dues')], ['Current Fee', t('current')], ['Total', t('total')], ['Received', t('paid')], ['Remaining', t('remaining')],
-      ['Opening Balance', d.opening], ['Fees Received This Month', d.fee], ['Other income', d.other], ['Expense', d.expense], ['Closing Balance', d.closing]
+      ['Opening Balance', d.opening], ['Fees Received This Month', d.fee], ['Other Income', d.other], ['Expense', d.expense], ['Closing Balance', d.closing]
     ];
-    const row = (a, b, extra = '') => `<div class="row-between text-xs" style="gap:8px"><span>${a}</span><span style="white-space:nowrap">${b} ${extra}</span></div>`;
+    const row = (a, b) => `<div class="row-between text-xs" style="gap:8px"><span>${a}</span><span style="white-space:nowrap">${b}</span></div>`;
     openModal(`
-      <div class="row-between" style="padding:16px 16px 0"><h3>Accounts</h3><button id="h-close" class="icon-btn">✕</button></div>
+      <div class="modal-head">
+        <div>
+          <h3 class="h3">Accounts</h3>
+          <div class="text-xs muted">${esc(formatMonthNice(month))}</div>
+        </div>
+        <button type="button" id="h-close" class="icon-btn" style="width:32px;height:32px" aria-label="Close">${ico.close}</button>
+      </div>
       <div class="modal-body stack-sm">
         <input id="h-month" type="month" class="input" value="${esc(month)}" />
         <strong>${esc(formatMonthNice(month))} Fee Register</strong>
-        <div class="text-xs muted">Scroll sideways. Tap a student to collect fees.</div>
+        <div class="text-xs muted">Scroll sideways. Tap a student row to collect fees.</div>
         ${feeTable(month)}
-        <strong>Add Expense / Income</strong>
+        <strong class="sep-top">Add Expense / Income</strong>
         <form id="h-form" class="stack-sm">
-          <select name="type" class="input"><option value="expense">Expense</option><option value="income">Other Income</option></select>
+          <select name="type" class="select"><option value="expense">Expense</option><option value="income">Other Income</option></select>
           <input name="date" type="date" class="input" value="${esc(todayStr())}" required />
           <input name="detail" class="input" placeholder="Description (salary, utilities, rent)" required />
-          <input name="amount" type="number" min="1" class="input" placeholder="Amount" required />
-          <button type="submit" class="btn btn-primary">Save</button>
+          <input name="amount" type="number" min="1" step="1" class="input" placeholder="Amount" required />
+          <button type="submit" class="btn btn-primary">Save Entry</button>
         </form>
-        <strong>Income and Expenditure (date wise)</strong>
+        <strong class="sep-top">Income and Expenditure (Date-Wise)</strong>
         ${hisabTable(d, true)}
-        <strong>Month End Summary</strong>
-        ${lines.map(([a, b]) => row(esc(a), `<strong>${esc(money(b))}</strong>`)).join('')}
-        <button id="h-print" class="btn btn-primary">🖨️ Print Report</button>
-        <button id="h-copy" class="btn btn-outline">Copy Report</button>
+        <strong class="sep-top">Month-End Summary</strong>
+        <div class="receipt-box">
+          ${lines.map(([a, b]) => row(esc(a), `<strong>${esc(money(b))}</strong>`)).join('')}
+        </div>
+        <div class="grid-2">
+          <button type="button" id="h-print" class="btn btn-primary">Print Report</button>
+          <button type="button" id="h-copy" class="btn btn-outline">${ico.copy} Copy Report</button>
+        </div>
       </div>`, root => {
       root.querySelector('#h-close').onclick = closeModal;
       root.querySelector('#h-month').onchange = e => openHisab(e.target.value || currentMonthStr());
-      root.querySelector('#h-copy').onclick = () => navigator.clipboard.writeText(`${state.settings.schoolName}\nAccounts: ${formatMonthNice(month)}\n` + lines.map(([a, b]) => `${a}: ${money(b)}`).join('\n')).then(() => toast('Report copied'));
-      root.querySelectorAll('[data-reg]').forEach(r => r.onclick = () => openFeeModal(r.dataset.reg, month));
+      root.querySelector('#h-copy').onclick = () => copyText(
+        `${state.settings.schoolName}\nAccounts: ${formatMonthNice(month)}\n` + lines.map(([a, b]) => `${a}: ${money(b)}`).join('\n'),
+        'Report copied'
+      );
+      root.querySelectorAll('[data-reg]').forEach(r => r.onclick = () => openFeeModal(r.dataset.reg, month, () => openHisab(month)));
       root.querySelector('#h-print').onclick = () => printHisab(month, d, lines);
       root.querySelector('#h-form').onsubmit = async e => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        const entry = { id: uid('c'), type: fd.get('type'), date: fd.get('date'), detail: String(fd.get('detail')).trim(), amount: Number(fd.get('amount')) };
+        const amount = Number(fd.get('amount'));
+        const detail = String(fd.get('detail') || '').trim();
+        const date = String(fd.get('date') || todayStr()).trim();
+        if (!detail || !Number.isFinite(amount) || amount <= 0) {
+          toast('Enter a valid description and positive amount', 'error');
+          return;
+        }
+        const entry = { id: uid('c'), type: fd.get('type') === 'income' ? 'income' : 'expense', date, detail, amount };
         state.cash = [...(state.cash || []), entry];
         await saveState();
+        toast('Entry saved', 'success');
         openHisab(entry.date.slice(0, 7));
       };
-      root.querySelectorAll('[data-h-del]').forEach(b => b.onclick = async () => {
-        if (!confirm('Delete this entry?')) return;
-        state.cash = state.cash.filter(c => c.id !== b.dataset.hDel);
-        await saveState();
-        openHisab(month);
+      root.querySelectorAll('[data-h-del]').forEach(b => b.onclick = () => {
+        const cid = b.dataset.hDel;
+        openConfirmModal('Delete this entry?', 'This income/expense record will be removed.', async () => {
+          state.cash = (state.cash || []).filter(c => c.id !== cid);
+          await saveState();
+          toast('Entry deleted');
+          openHisab(month);
+        });
       });
     });
   }
 
-  function addHisabTab() {
-    const last = document.querySelector('.nav-btn[data-tab="whatsapp"]');
-    const btn = document.createElement('button');
-    btn.className = 'nav-btn';
-    btn.innerHTML = '<span style="font-size:18px;line-height:20px">📒</span><span>Accounts</span>';
-    btn.onclick = () => openHisab();
-    last.parentElement.style.gridTemplateColumns = 'repeat(6, 1fr)';
-    last.before(btn);
-  }
-
-  boot().then(() => { addHisabTab(); smResolve(); });
+  boot().then(() => { smResolve(); });
 })();

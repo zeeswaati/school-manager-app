@@ -1,0 +1,50 @@
+rules_version = '2';
+
+// Firestore Security Rules matching School Manager PWA schema:
+//   - /school/owner                 (admin UID doc)
+//   - /school/owner/members/{uid}   (active coordinator UIDs)
+//   - /school/data                  (shared synced school state)
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/school/owner)
+        && get(/databases/$(database)/documents/school/owner).data.uid == request.auth.uid;
+    }
+
+    function isMember() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/school/owner/members/$(request.auth.uid));
+    }
+
+    function isStaff() {
+      return isOwner() || isMember();
+    }
+
+    match /school/owner {
+      // Allow authenticated user to read owner doc (to verify ownership on login)
+      allow read: if isSignedIn();
+      // Only allow initial claim when owner doc does not exist yet
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isOwner();
+
+      match /members/{memberUid} {
+        allow read: if isOwner() || (isSignedIn() && request.auth.uid == memberUid);
+        allow create, update, delete: if isOwner();
+      }
+    }
+
+    match /school/data {
+      allow read, write: if isStaff();
+    }
+
+    // Legacy per-user path (optional backwards compatibility for personal projects)
+    match /users/{userId}/{document=**} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+  }
+}
