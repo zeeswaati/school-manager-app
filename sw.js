@@ -1,4 +1,4 @@
-const CACHE_NAME = 'school-manager-v36';
+const CACHE_NAME = 'school-manager-v37';
 const FB_CACHE = 'fb-sdk';
 const CORE_ASSETS = [
   './',
