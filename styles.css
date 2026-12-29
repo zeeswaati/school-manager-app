@@ -211,6 +211,26 @@ code {
   color: #b91c1c;
 }
 
+@media (max-width: 420px) {
+  .app-header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .brand {
+    gap: 8px;
+  }
+  .brand-title {
+    font-size: 14px;
+  }
+  .header-actions {
+    gap: 5px;
+  }
+  .app-header .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+
 .sync-pill {
   display: inline-flex;
   align-items: center;
@@ -223,6 +243,13 @@ code {
   background: rgba(255, 255, 255, 0.94);
   color: #334155;
   white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .sync-pill {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
 }
 
 .sync-pill .dot {
@@ -385,6 +412,8 @@ code {
 
 #qa-add-student { border: 0; color: #fff; background: linear-gradient(120deg, #0369a1, #0284c7); }
 #qa-collect-fee { border: 0; color: #fff; background: linear-gradient(120deg, #b45309, #d97706); }
+#qa-wa-group { border: 0; color: #fff; background: linear-gradient(120deg, #15803d, #16a34a); }
+#qa-add-student:hover, #qa-collect-fee:hover, #qa-wa-group:hover { opacity: 0.94; }
 
 /* Badges & chips */
 .badge {

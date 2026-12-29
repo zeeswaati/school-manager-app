@@ -387,8 +387,20 @@
     root.innerHTML = '';
   }
 
+  function getHeaderSchoolName(fullName) {
+    const clean = String(fullName || 'School Manager').trim();
+    if (window.innerWidth <= 480 && clean.length > 22) {
+      return clean.replace(/\s+international\s+public\s+school$/i, ' School')
+        .replace(/\s+public\s+school$/i, ' School');
+    }
+    return clean;
+  }
+
   function updateChrome() {
-    document.getElementById('header-school-name').textContent = state.settings.schoolName || 'School Manager';
+    const fullName = state.settings.schoolName || 'School Manager';
+    const titleEl = document.getElementById('header-school-name');
+    titleEl.textContent = getHeaderSchoolName(fullName);
+    titleEl.title = fullName;
     document.getElementById('demo-badge').classList.toggle('hidden', !state.isDemo);
     document.getElementById('header-subtitle').textContent = formatDateNice(todayStr());
 
@@ -575,11 +587,18 @@
           <div class="divider-list">
             ${recentFees.map(f => {
               const s = state.students.find(x => x.id === f.studentId);
+              const monthLabel = f.month && f.month.includes('-')
+                ? (() => {
+                    const [yy, mm] = f.month.split('-').map(Number);
+                    return yy && mm >= 1 && mm <= 12 ? `${SHORT_MONTHS[mm - 1]} ${yy}` : f.month;
+                  })()
+                : '';
+              const rnoBadge = f.receiptNo ? ` <span class="badge badge-neutral" style="padding:1px 6px;font-size:11px">#${esc(f.receiptNo)}</span>` : '';
               return `
                 <div class="row-between" style="padding:8px 0">
                   <div class="min-w-0">
-                    <div class="text-xs font-bold truncate">${esc(s ? s.name : 'Student')}</div>
-                    <div class="text-xs muted">${esc(s ? s.className : '')} · ${esc(f.method)} · ${esc(f.date)}</div>
+                    <div class="text-xs font-bold truncate">${esc(s ? s.name : 'Student')}${rnoBadge}</div>
+                    <div class="text-xs muted">${esc(s ? s.className : '')}${monthLabel ? ` · ${esc(monthLabel)}` : ''} · ${esc(f.method)} · ${esc(f.date)}</div>
                   </div>
                   <span class="text-xs font-bold text-success tabular">${esc(formatMoney(f.amount, state.settings.currency))}</span>
                 </div>
@@ -2306,6 +2325,7 @@
       }
     });
     window.addEventListener('offline', () => updateChrome());
+    window.addEventListener('resize', () => updateChrome());
 
     // PWA install prompt capture
     window.addEventListener('beforeinstallprompt', (e) => {
