@@ -991,3 +991,4 @@ code {
   .modal-backdrop { position: static; background: none; padding: 0; }
   .modal-sheet { max-height: none; border: none; box-shadow: none; max-width: none; }
 }
+.modal-body > * { flex-shrink: 0; }
